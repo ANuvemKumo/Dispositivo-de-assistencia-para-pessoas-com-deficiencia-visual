@@ -21,7 +21,7 @@ Abra `http://localhost:8000/docs`. Em outro terminal, rode `python -m frontend.m
 
 ## Uso com e sem ESP32
 
-O ESP32 deve usar o IP LAN do computador como servidor. Exemplo de integração está em `esp32/exemplos/camera_post.ino`; consulte `Documentação/esp32.md` para o formato de upload esperado e detalhes de placa. Sem hardware, selecione uma imagem em “Enviar imagem”, ou use `curl -F "file=@foto.jpg" http://localhost:8000/api/analyze`. JPEG, PNG e WebP até 8 MiB são aceitos.
+O ESP32 deve usar o IP LAN do computador como servidor. Exemplo de integração está em `esp32/exemplos/camera_post.ino`; consulte `Documentação/esp32.md` para o formato de upload esperado e detalhes de placa. Para o fluxo local sem web, adicione imagens a `data/images/test/` e execute `python -m backend.vision.local_image_check`; o terminal mostra rostos, cor predominante e texto. JPEG, PNG e WebP até 8 MiB são aceitos pela API.
 
 ## Configuração
 
@@ -39,4 +39,4 @@ O frontend é cliente remoto e precisa apontar para o IP do backend. `buildozer.
 
 `backend/` API, serviços, visão, banco e áudio; `frontend/` cliente; `esp32/` exemplo; `data/` artefatos locais; `Documentação/` guias; `tests/` reservado para suíte automatizada.
 
-Leia [Documentação/README.md](Documentação/README.md) para guias de API, arquitetura, bibliotecas, ESP32 e solução de problemas.
+Leia [Documentação/README.md](Documentação/README.md) para guias de API, arquitetura, bibliotecas, ESP32 e solução de problemas. O roteiro manual está em [Documentação/fluxo_de_testes.md](Documentação/fluxo_de_testes.md).

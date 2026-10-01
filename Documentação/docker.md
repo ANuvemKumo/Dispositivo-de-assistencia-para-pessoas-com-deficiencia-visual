@@ -1,0 +1,25 @@
+# Docker
+
+O container executa o backend FastAPI em Python 3.11. As dependências do OpenCV e o Tesseract com idiomas português e inglês são instalados na imagem. Docker precisa estar instalado e iniciado no computador.
+
+Na raiz do repositório, crie a imagem:
+
+```bash
+docker build -t visao-ativa .
+```
+
+Inicie o serviço e mantenha os arquivos de imagens, áudio e banco no diretório `data/` do projeto:
+
+```bash
+docker run --rm --name visao-ativa -p 8000:8000 -v "$(pwd)/data:/app/data" visao-ativa
+```
+
+No PowerShell, use o caminho atual desta forma:
+
+```powershell
+docker run --rm --name visao-ativa -p 8000:8000 -v "${PWD}/data:/app/data" visao-ativa
+```
+
+A API e a documentação ficam disponíveis em `http://localhost:8000` e `http://localhost:8000/docs`. Para interromper, pressione `Ctrl+C`. O volume mantém o histórico SQLite e os arquivos fora do ciclo de vida do container. Para definir configurações, passe variáveis com `-e`, por exemplo `-e TTS_VOICE=pt-BR-AntonioNeural`.
+
+O container contém o backend. Execute o frontend Flet separadamente e configure `VISION_API_URL` para apontar ao endereço do backend. Em um telefone Android, `localhost` aponta para o próprio telefone; use o IP do computador na rede local. Não exponha a porta diretamente à internet sem adicionar HTTPS e controles de acesso.
