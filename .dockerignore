@@ -10,3 +10,4 @@ data/audio/*
 data/database/*
 data/images/*
 !data/images/test/.gitkeep
+data/faces

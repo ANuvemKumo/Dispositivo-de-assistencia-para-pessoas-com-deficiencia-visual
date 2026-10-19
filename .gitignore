@@ -8,5 +8,6 @@ bin/
 data/audio/*.mp3
 data/images/*
 !data/images/test/.gitkeep
+data/faces/
 data/database/*.db
 .env/
