@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATA_DIR=/app/data
 
 # Set to 1 only for the optional face identification test image.
-ARG INSTALL_FACE_RECOGNITION=0
+ARG INSTALL_FACE_RECOGNITION=1
 
 WORKDIR /app
 

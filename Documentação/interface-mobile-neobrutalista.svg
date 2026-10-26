@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="459" height="790" viewBox="0 0 459 790" role="img" aria-labelledby="title desc">
+  <title id="title">Prancha de interface mobile neo-brutalista</title>
+  <desc id="desc">Três telas mobile — Início, Câmera e Ajustes — em Retro, P&amp;B e Do Mar aos Céus.</desc>
+  <defs>
+    <g id="home">
+      <text x="8" y="19" class="brand">NewVision</text><text x="8" y="31" class="small">Aponte a câmera. Eu</text><text x="8" y="40" class="small">descrevo.</text>
+      <rect x="7" y="49" width="108" height="68" rx="11" class="panel shadow"/><rect x="7" y="49" width="108" height="68" rx="11" class="outline"/>
+      <circle cx="26" cy="82" r="14" class="accent"/><circle cx="26" cy="82" r="14" class="outline"/><text x="21" y="86" class="icon">◎</text>
+      <text x="47" y="76" class="bold">Descrever</text><text x="47" y="86" class="bold">agora</text><text x="47" y="96" class="tiny">Toque para abrir a</text><text x="47" y="103" class="tiny">câmera</text>
+      <text x="8" y="131" class="bold">Recentes</text>
+      <rect x="7" y="138" width="108" height="29" rx="6" class="panel shadow"/><rect x="7" y="138" width="108" height="29" rx="6" class="outline"/><rect x="12" y="145" width="14" height="14" rx="3" class="accent2"/><text x="31" y="150" class="tiny">Henry e mais 2 rostos</text><text x="31" y="158" class="micro">Há 2 min · azul, ciano, preto</text>
+      <rect x="7" y="174" width="108" height="29" rx="6" class="panel shadow"/><rect x="7" y="174" width="108" height="29" rx="6" class="outline"/><rect x="12" y="181" width="14" height="14" rx="3" class="accent2"/><text x="31" y="186" class="tiny">Sala de estar</text><text x="31" y="194" class="micro">Ontem · 1 pessoa</text>
+    </g>
+    <g id="camera">
+      <text x="8" y="20" class="brand">← Análise da imagem</text>
+      <rect x="7" y="29" width="108" height="53" rx="8" class="panel shadow"/><rect x="7" y="29" width="108" height="53" rx="8" class="outline"/><rect x="47" y="34" width="22" height="31" rx="2" class="outline"/><text x="50" y="41" class="micro">Henry</text><rect x="20" y="63" width="12" height="12" class="outline dash"/><rect x="88" y="58" width="13" height="13" class="outline dash"/><text x="9" y="79" class="micro">Foto analisada</text>
+      <rect x="7" y="88" width="108" height="24" rx="12" class="action shadow"/><rect x="7" y="88" width="108" height="24" rx="12" class="outline"/><circle cx="20" cy="100" r="8" fill="#fff" class="outline"/><text x="18" y="103" class="tiny">▶</text><text x="31" y="103" class="tiny action-label">Ouvir descrição</text>
+      <rect x="7" y="119" width="108" height="56" rx="8" class="panel shadow"/><rect x="7" y="119" width="108" height="56" rx="8" class="outline"/><text x="12" y="133" class="bold">Henry</text><text x="12" y="142" class="micro">Reconhecido · mais 2 rostos</text><rect x="12" y="148" width="20" height="20" rx="4" fill="#3548db" class="outline"/><rect x="35" y="148" width="20" height="20" rx="4" fill="#06b7c9" class="outline"/><rect x="58" y="148" width="20" height="20" rx="4" fill="#111" class="outline"/><text x="82" y="156" class="micro">Azul, ciano</text><text x="82" y="164" class="micro">e preto</text>
+      <rect x="7" y="184" width="108" height="43" rx="8" class="panel shadow"/><rect x="7" y="184" width="108" height="43" rx="8" class="outline"/><text x="12" y="198" class="bold">Texto</text><text x="12" y="208" class="micro">Nenhum texto legível</text><text x="12" y="219" class="micro">Pessoas 1 · Rostos 1</text>
+    </g>
+    <g id="settings">
+      <text x="8" y="20" class="brand">Ajustes</text>
+      <rect x="7" y="29" width="108" height="34" rx="7" class="panel shadow"/><rect x="7" y="29" width="108" height="34" rx="7" class="outline"/><text x="12" y="40" class="tiny">Velocidade da voz</text><text x="96" y="40" class="micro">1,2×</text><path d="M14 51H106" class="line"/><circle cx="69" cy="51" r="4" class="action"/>
+      <rect x="7" y="69" width="108" height="38" rx="7" class="panel shadow"/><rect x="7" y="69" width="108" height="38" rx="7" class="outline"/><text x="12" y="80" class="tiny">Tamanho do texto</text><rect x="12" y="86" width="29" height="15" rx="4" class="outline"/><rect x="45" y="86" width="29" height="15" rx="4" class="action outline"/><rect x="78" y="86" width="29" height="15" rx="4" class="outline"/><text x="17" y="96" class="micro">Normal</text><text x="51" y="96" class="micro action-label">Grande</text><text x="84" y="96" class="micro">Máx.</text>
+      <rect x="7" y="113" width="108" height="25" rx="7" class="panel shadow"/><rect x="7" y="113" width="108" height="25" rx="7" class="outline"/><text x="12" y="129" class="tiny">Alto contraste</text><rect x="91" y="119" width="15" height="12" rx="3" class="outline"/><rect x="99" y="120" width="6" height="10" rx="2" class="action"/>
+      <rect x="7" y="144" width="108" height="25" rx="7" class="panel shadow"/><rect x="7" y="144" width="108" height="25" rx="7" class="outline"/><text x="12" y="160" class="tiny">Vibrar ao achar rosto</text><rect x="91" y="150" width="15" height="12" rx="3" class="outline"/><rect x="99" y="151" width="6" height="10" rx="2" class="action"/>
+      <rect x="7" y="175" width="108" height="28" rx="7" class="panel shadow"/><rect x="7" y="175" width="108" height="28" rx="7" class="outline"/><text x="12" y="186" class="tiny">Banco facial</text><text x="12" y="195" class="micro">8 referências carregadas</text><rect x="80" y="182" width="29" height="14" rx="4" class="action outline"/><text x="83" y="192" class="micro action-label">Gerenciar</text>
+      <rect x="7" y="209" width="108" height="22" rx="7" class="action shadow"/><rect x="7" y="209" width="108" height="22" rx="7" class="outline"/><text x="25" y="223" class="tiny action-label">◉ Trocar tema</text>
+    </g>
+  </defs>
+  <style>
+    .phone{fill:#fff;stroke:#171717;stroke-width:1} .brand{font:700 9px Arial,sans-serif;fill:var(--ink)} .small{font:6px Arial,sans-serif;fill:var(--ink)} .tiny{font:6px Arial,sans-serif;fill:var(--ink)} .micro{font:4.5px Arial,sans-serif;fill:var(--ink)} .bold{font:700 7px Arial,sans-serif;fill:var(--ink)} .icon{font:12px Arial,sans-serif;fill:var(--ink)}
+    .outline{fill:none;stroke:var(--ink);stroke-width:1.2}.shadow{filter:drop-shadow(2px 2px 0 var(--ink))}.panel{fill:var(--panel)}.accent{fill:var(--accent)}.accent2{fill:var(--accent2)}.action{fill:var(--action)}.action-label{fill:var(--action-text)}.line{fill:none;stroke:var(--nav);stroke-width:2}.dash{stroke-dasharray:2 1}
+    .navbg{fill:var(--nav)}.navactive{fill:var(--action)}.navlabel{font:5px Arial,sans-serif;fill:#fff}.navlabelactive{font:5px Arial,sans-serif;fill:var(--action-text)}.theme{font:700 9px Arial,sans-serif;fill:#fff}
+  </style>
+  <rect width="459" height="790" fill="#171717"/>
+  <!-- Retro row -->
+  <g transform="translate(30 15)" style="--ink:#2E2557;--panel:#F1ECFF;--nav:#3F3470;--action:#F7BE7C;--action-text:#2E2557;--accent:#A99CF0;--accent2:#F58FA0"><text x="0" y="0" class="theme">RETRO</text>
+    <g transform="translate(0 10)"><rect width="122" height="252" class="phone"/><use href="#home"/><rect y="232" width="122" height="20" class="navbg"/><rect x="0" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabelactive">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(148 10)"><rect width="122" height="252" class="phone"/><use href="#camera"/><rect y="232" width="122" height="20" class="navbg"/><rect x="41" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabelactive">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(296 10)"><rect width="122" height="252" class="phone"/><use href="#settings"/><rect y="232" width="122" height="20" class="navbg"/><rect x="82" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabelactive">⚙ Ajustes</text></g>
+  </g>
+  <!-- Black and white row -->
+  <g transform="translate(30 280)" style="--ink:#000000;--panel:#FFFFFF;--nav:#000000;--action:#000000;--action-text:#FFFFFF;--accent:#000000;--accent2:#000000"><text x="0" y="0" class="theme">P&amp;B</text>
+    <g transform="translate(0 10)"><rect width="122" height="252" class="phone"/><use href="#home"/><rect y="232" width="122" height="20" class="navbg"/><rect x="0" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabelactive">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(148 10)"><rect width="122" height="252" class="phone"/><use href="#camera"/><rect y="232" width="122" height="20" class="navbg"/><rect x="41" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabelactive">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(296 10)"><rect width="122" height="252" class="phone"/><use href="#settings"/><rect y="232" width="122" height="20" class="navbg"/><rect x="82" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabelactive">⚙ Ajustes</text></g>
+  </g>
+  <!-- Ocean to sky row -->
+  <g transform="translate(30 545)" style="--ink:#0B2A5B;--panel:#EAF3FF;--nav:#123A8C;--action:#5B9DFF;--action-text:#0B2A5B;--accent:#A8CCFF;--accent2:#6FD6F0"><text x="0" y="0" class="theme">DO MAR AOS CÉUS</text>
+    <g transform="translate(0 10)"><rect width="122" height="252" class="phone"/><use href="#home"/><rect y="232" width="122" height="20" class="navbg"/><rect x="0" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabelactive">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(148 10)"><rect width="122" height="252" class="phone"/><use href="#camera"/><rect y="232" width="122" height="20" class="navbg"/><rect x="41" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabelactive">◉ Câmera</text><text x="91" y="244" class="navlabel">⚙ Ajustes</text></g>
+    <g transform="translate(296 10)"><rect width="122" height="252" class="phone"/><use href="#settings"/><rect y="232" width="122" height="20" class="navbg"/><rect x="82" y="232" width="40" height="20" class="navactive"/><text x="10" y="244" class="navlabel">⌂ Início</text><text x="51" y="244" class="navlabel">◉ Câmera</text><text x="91" y="244" class="navlabelactive">⚙ Ajustes</text></g>
+  </g>
+</svg>
