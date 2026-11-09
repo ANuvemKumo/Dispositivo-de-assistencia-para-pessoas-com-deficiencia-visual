@@ -1,25 +1,27 @@
-"""Mobile-first Flet UI for interactively testing image analysis."""
+"""Mobile-first Flet client for the ESP32 camera analysis stream."""
+import asyncio
 import base64
 import os
 import secrets
-import uuid
+import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 os.environ.setdefault("FLET_SECRET_KEY", secrets.token_urlsafe(32))
 
 import cv2
 import flet as ft
+import httpx
 
-from backend.config import DATA_DIR, MAX_UPLOAD_BYTES
-from backend.services.analysis_service import analyze
+from backend.config import DATA_DIR
 from backend.vision.face_detector import FaceDetector
 from backend.vision.face_recognizer import FaceRecognizer
 from backend.vision.image_processor import decode_image
 
 
-UPLOAD_DIR = Path(os.getenv("FLET_UPLOAD_DIR", "/tmp/visao-ativa-flet-uploads"))
-IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "bmp"}
 FACE_DATABASE = DATA_DIR / "faces"
+API_URL = os.getenv("VISION_API_URL", "http://127.0.0.1:8000").rstrip("/")
 COLOR_SWATCHES = {
     "vermelho": "#e53935", "laranja": "#fb8c00", "amarelo": "#fdd835",
     "verde": "#43a047", "ciano": "#00acc1", "azul": "#1e88e5",
@@ -74,12 +76,11 @@ def main(page: ft.Page) -> None:
     page.scroll = None
 
     state = {"theme": "Retro", "tab": "Início", "contrast": False, "shake": True,
-             "speed": 1.2, "text_size": "Normal", "image": None, "status": "Escolha uma imagem para iniciar a análise.",
-             "people": "—", "faces": "—", "colors": [], "text": "—", "identities": "—", "busy": False}
+             "speed": 1.2, "text_size": "Normal", "image": None,
+             "status": "Aguardando quadros da câmera ESP32…", "camera_connected": False,
+             "frame_timestamp": None, "audio_url": None, "people": "—", "faces": "—",
+             "colors": [], "text": "—", "identities": "—"}
     layout = {"scale": 1.0, "width": 390.0, "height": 844.0, "content_width": 390.0, "class": "mobile"}
-    upload_state = {"relative_path": None, "name": None}
-    progress = ft.ProgressRing(visible=False, width=18, height=18, stroke_width=2)
-
     try:
         face_recognizer = FaceRecognizer(FACE_DATABASE)
         database_status = f"{len(face_recognizer.encodings)} referência(s) carregada(s)"
@@ -87,6 +88,17 @@ def main(page: ft.Page) -> None:
         face_recognizer = None
         database_status = f"Banco indisponível: {exc}"
     face_detector = FaceDetector()
+
+    def prepare_frame(original_bytes: bytes, processed_bytes: bytes):
+        original = decode_image(original_bytes)
+        processed = decode_image(processed_bytes)
+        face_boxes = face_detector.detect(original)
+        identities = face_recognizer.recognize(original) if face_recognizer else []
+        labels = annotate_identities(processed, face_boxes, identities)
+        ok, encoded = cv2.imencode(".jpg", processed)
+        if not ok:
+            raise ValueError("Não foi possível preparar a imagem processada.")
+        return base64.b64encode(encoded.tobytes()).decode("ascii"), labels
 
     def palette():
         return PALETTES[state["theme"]]
@@ -119,13 +131,16 @@ def main(page: ft.Page) -> None:
         state["theme"] = names[(names.index(state["theme"]) + 1) % len(names)]
         render()
 
-    def open_picker(_=None):
-        if not state["busy"]:
-            picker.pick_files(allow_multiple=False, allowed_extensions=sorted(IMAGE_EXTENSIONS))
+    def open_camera_tab(_=None):
+        set_value("tab", "Câmera")
 
     def listen_description(_=None):
-        state["status"] = "Áudio não está disponível neste teste de interface."
-        render()
+        audio_url = state.get("audio_url")
+        if audio_url:
+            page.launch_url(f"{API_URL}{audio_url}")
+        else:
+            state["status"] = "O áudio ainda não foi gerado para este quadro."
+            render()
 
     def nav_button(name, icon):
         c = palette()
@@ -157,13 +172,6 @@ def main(page: ft.Page) -> None:
         s = scale
         page.bgcolor = c["bg"]
         page.controls.clear()
-        progress.visible = state["busy"]
-
-        def recent_icon():
-            return ft.Container(width=17 * s, height=17 * s, bgcolor=c["accent2"], border_radius=4 * s,
-                                alignment=ft.alignment.center,
-                                content=ft.Icon(ft.Icons.PLAY_ARROW, size=12 * s,
-                                                color="#FFFFFF" if state["theme"] == "P&B" else c["ink"]))
 
         image = (ft.Image(src=None, src_base64=state["image"], width=196 * s, height=130 * s, fit=ft.ImageFit.CONTAIN)
                  if state["image"] else ft.Container(width=196 * s, height=130 * s,
@@ -205,21 +213,22 @@ def main(page: ft.Page) -> None:
                 ft.Container(content=ft.Row([ft.Container(width=46 * s, height=46 * s, bgcolor=c["accent"],
                     border=ft.border.all(2 * s, c["ink"]), border_radius=24 * s, alignment=ft.alignment.center,
                     content=ft.Icon(ft.Icons.CAMERA_ALT, color=c["ink"], size=24 * s)),
-                    ft.Column([text("Descrever agora", 14, ft.FontWeight.BOLD), text("Toque para abrir a câmera", 9)], spacing=1 * s, expand=True),
+                    ft.Column([text("Ver câmera ao vivo", 14, ft.FontWeight.BOLD), text("Quadros enviados pelo ESP32", 9)], spacing=1 * s, expand=True),
                     ft.Icon(ft.Icons.ARROW_FORWARD_IOS, size=14 * s, color=c["ink"])], spacing=9 * s), padding=9 * s,
                     bgcolor=c["panel"], border=ft.border.all(2 * s, c["ink"]), border_radius=11 * s,
-                    shadow=ft.BoxShadow(blur_radius=0, spread_radius=0, color=c["ink"], offset=ft.Offset(3 * s, 3 * s)), on_click=open_picker),
-                button("Escolher imagem", ft.Icons.ADD_A_PHOTO, open_picker, primary=True, expand=True),
-                text("Recentes", 12, ft.FontWeight.BOLD),
-                card(ft.Row([recent_icon(), ft.Column([text("Henry e mais 2 rostos", 10, ft.FontWeight.BOLD), text("Há 2 min · azul, ciano, preto", 9)], spacing=0)], spacing=7 * s), padding=7),
-                card(ft.Row([recent_icon(), ft.Column([text("Sala de estar", 10, ft.FontWeight.BOLD), text("Ontem · 1 pessoa", 9)], spacing=0)], spacing=7 * s), padding=7),
-                text(state["status"], 9),
+                    shadow=ft.BoxShadow(blur_radius=0, spread_radius=0, color=c["ink"], offset=ft.Offset(3 * s, 3 * s)), on_click=open_camera_tab),
+                card(ft.Row([ft.Icon(ft.Icons.CIRCLE, size=10 * s,
+                                     color=c["accent2"] if state["camera_connected"] else c["ink"]),
+                              ft.Column([text("Câmera ESP32", 11, ft.FontWeight.BOLD), text(state["status"], 9)], spacing=1 * s)], spacing=8 * s), padding=8),
+                text("Análise do quadro", 12, ft.FontWeight.BOLD),
+                card(ft.Row([ft.Column([text("Pessoas", 10), text(state["people"], 16, ft.FontWeight.BOLD)], spacing=1),
+                             ft.Container(expand=True),
+                             ft.Column([text("Rostos", 10), text(state["faces"], 16, ft.FontWeight.BOLD)], spacing=1)], spacing=8 * s), padding=8),
             ], spacing=10 * s)
         elif state["tab"] == "Câmera":
             body = ft.Column([text("‹  Análise da imagem", 16, ft.FontWeight.BOLD), preview_card,
                               button("Ouvir descrição", ft.Icons.PLAY_CIRCLE, listen_description, primary=True, expand=True),
-                              identity_card, text_card,
-                              button("Selecionar imagem", ft.Icons.CAMERA_ALT, open_picker, expand=True), text(state["status"], 9)], spacing=11 * s)
+                              identity_card, text_card, text(state["status"], 9)], spacing=11 * s)
         else:
             def setting_switch(title, key):
                 return card(ft.Row([text(title, 10, ft.FontWeight.BOLD), ft.Container(expand=True),
@@ -251,7 +260,8 @@ def main(page: ft.Page) -> None:
             body.alignment = ft.MainAxisAlignment.CENTER
         elif screen_height >= 720:
             body.alignment = ft.MainAxisAlignment.SPACE_EVENLY
-        header = ft.Container(ft.Row([ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=18 * s), text("Visão Ativa", 13, ft.FontWeight.BOLD), ft.Container(expand=True), progress], spacing=6 * s), padding=ft.padding.only(left=15 * s, right=15 * s, top=8 * s, bottom=5 * s))
+        header = ft.Container(ft.Row([ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=18 * s), text("Visão Ativa", 13, ft.FontWeight.BOLD), ft.Container(expand=True),
+                                     ft.Icon(ft.Icons.CIRCLE, size=9 * s, color=c["accent2"] if state["camera_connected"] else c["ink"])], spacing=6 * s), padding=ft.padding.only(left=15 * s, right=15 * s, top=8 * s, bottom=5 * s))
         content = ft.Container(content=body, expand=True,
                                padding=ft.padding.only(left=15 * s, right=18 * s, top=5 * s, bottom=8 * s))
         navigation = ft.Container(
@@ -265,80 +275,89 @@ def main(page: ft.Page) -> None:
                         vertical_alignment=ft.CrossAxisAlignment.STRETCH, expand=True))
         page.update()
 
-    def show_failure(message):
-        state["status"] = message
-        state["busy"] = False
-        render()
+    async def poll_camera():
+        async with httpx.AsyncClient(timeout=8) as client:
+            while True:
+                try:
+                    health_response = await client.get(f"{API_URL}/api/health")
+                    health_response.raise_for_status()
+                    health = health_response.json()
+                    if not health.get("latest_frame"):
+                        new_status = "Aguardando o primeiro quadro do ESP32…"
+                        if state["status"] != new_status or state["camera_connected"]:
+                            state["camera_connected"] = False
+                            state["status"] = new_status
+                            render()
+                    else:
+                        result_response = await client.get(f"{API_URL}/api/results/latest")
+                        result_response.raise_for_status()
+                        result_data = result_response.json()
+                        stamp = result_data.get("timestamp")
+                        if stamp and stamp != state["frame_timestamp"]:
+                            original_response = await client.get(f"{API_URL}{result_data['image_url']}")
+                            original_response.raise_for_status()
+                            processed_response = await client.get(f"{API_URL}{result_data['processed_image_url']}")
+                            processed_response.raise_for_status()
+                            image_base64, labels = await asyncio.to_thread(
+                                prepare_frame, original_response.content, processed_response.content
+                            )
+                            state.update({
+                                "image": image_base64,
+                                "people": str(result_data["people_detected"]),
+                                "faces": str(result_data["faces_detected"]),
+                                "colors": result_data["colors"],
+                                "text": "\n".join(result_data["text_detected"]) or "Nenhum texto legível",
+                                "identities": ", ".join(labels) or "Nenhum rosto detectado",
+                                "audio_url": result_data.get("audio_url"),
+                                "frame_timestamp": stamp,
+                                "camera_connected": True,
+                                "status": "Câmera ESP32 conectada · quadro atualizado",
+                            })
+                            if face_recognizer is None:
+                                state["status"] += " · banco facial indisponível"
+                            render()
+                        else:
+                            stamp_time = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+                            age = (datetime.now(timezone.utc) - stamp_time).total_seconds() if stamp_time else 999
+                            connected = age < 8
+                            status = "Câmera ESP32 conectada" if connected else "Sem novos quadros da câmera ESP32"
+                            if connected != state["camera_connected"] or status not in state["status"]:
+                                state["camera_connected"] = connected
+                                state["status"] = status
+                                render()
+                except (httpx.HTTPError, KeyError, ValueError, cv2.error) as exc:
+                    message = f"Não foi possível receber os quadros do backend: {exc}"
+                    if message != state["status"] or state["camera_connected"]:
+                        state["status"] = message
+                        state["camera_connected"] = False
+                        render()
+                await asyncio.sleep(0.8)
 
-    def upload_selected_image(event: ft.FilePickerResultEvent):
-        if state["busy"] or not event.files:
-            return
-        selected = event.files[0]
-        suffix = Path(selected.name).suffix.lower().lstrip(".")
-        if suffix not in IMAGE_EXTENSIONS:
-            show_failure("Formato não aceito. Escolha JPG, JPEG, PNG, WebP ou BMP.")
-            return
-        relative_path = f"images/{uuid.uuid4().hex}.{suffix}"
-        upload_state["relative_path"] = relative_path
-        state["status"] = "Enviando imagem para análise…"
-        state["busy"] = True
-        render()
-        try:
-            picker.upload([ft.FilePickerUploadFile(selected.name, upload_url=page.get_upload_url(relative_path, 300))])
-        except (OSError, RuntimeError, ValueError) as exc:
-            show_failure(f"Não foi possível enviar a imagem: {exc}")
-
-    def process_uploaded_image(event: ft.FilePickerUploadEvent):
-        if event.error:
-            show_failure(f"Falha no envio da imagem: {event.error}")
-            return
-        if event.progress < 1:
-            return
-        relative_path = upload_state.get("relative_path")
-        if not relative_path:
-            show_failure("O upload terminou sem uma imagem selecionada.")
-            return
-        uploaded_path = UPLOAD_DIR / relative_path
-        try:
-            data = uploaded_path.read_bytes()
-            if len(data) > MAX_UPLOAD_BYTES:
-                raise ValueError("A imagem excede o limite de 8 MiB.")
-            image_data = decode_image(data)
-            result_data, processed = analyze(image_data)
-            face_boxes = face_detector.detect(image_data)
-            identities = face_recognizer.recognize(image_data) if face_recognizer else []
-            labels = annotate_identities(processed, face_boxes, identities)
-            ok, encoded = cv2.imencode(".jpg", processed)
-            if not ok:
-                raise ValueError("Não foi possível preparar a imagem processada.")
-            state["image"] = base64.b64encode(encoded.tobytes()).decode("ascii")
-            state["people"] = str(result_data["people_detected"])
-            state["faces"] = str(result_data["faces_detected"])
-            state["colors"] = result_data["colors"]
-            state["text"] = "\n".join(result_data["text_detected"]) or "Nenhum texto legível"
-            state["identities"] = ", ".join(labels) or "Nenhum rosto detectado"
-            state["status"] = result_data["message"]
-            if face_recognizer is None:
-                state["status"] += " · banco facial indisponível; rostos marcados como desconhecidos"
-            state["tab"] = "Câmera"
-        except (OSError, ValueError, cv2.error) as exc:
-            state["status"] = f"Não foi possível analisar a imagem: {exc}"
-        finally:
-            try:
-                uploaded_path.unlink(missing_ok=True)
-                uploaded_path.parent.rmdir()
-            except OSError:
-                pass
-            state["busy"] = False
-            render()
-
-    picker = ft.FilePicker(on_result=upload_selected_image, on_upload=process_uploaded_image)
-    page.overlay.append(picker)
     page.on_resize = lambda _: render()
     render()
+    page.run_task(poll_camera)
 
 
 if __name__ == "__main__":
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    ft.app(target=main, view=ft.WEB_BROWSER, host="0.0.0.0",
-           port=int(os.getenv("FLET_PORT", "8550")), upload_dir=str(UPLOAD_DIR))
+    local_api = None
+    if os.getenv("START_LOCAL_API", "1").lower() in {"1", "true", "yes"}:
+        import uvicorn
+
+        api_config = uvicorn.Config(
+            "backend.main:app", host="0.0.0.0",
+            port=int(os.getenv("API_PORT", "8000")), log_level="info",
+        )
+        local_api = uvicorn.Server(api_config)
+        api_thread = threading.Thread(target=local_api.run, daemon=True, name="vision-api")
+        api_thread.start()
+        for _ in range(50):
+            if local_api.started or not api_thread.is_alive():
+                break
+            time.sleep(0.1)
+        if not local_api.started:
+            print("Aviso: a API local não iniciou; confira a porta 8000 ou configure VISION_API_URL.")
+    try:
+        ft.app(target=main, view=ft.WEB_BROWSER, host="0.0.0.0", port=int(os.getenv("FLET_PORT", "8550")))
+    finally:
+        if local_api:
+            local_api.should_exit = True

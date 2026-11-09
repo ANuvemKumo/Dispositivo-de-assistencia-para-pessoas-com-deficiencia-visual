@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/app/data
 
-# Set to 1 only for the optional face identification test image.
+# Set to 1 to enable optional identity recognition in the camera UI.
 ARG INSTALL_FACE_RECOGNITION=1
 
 WORKDIR /app
@@ -36,6 +36,6 @@ RUN pip install --no-cache-dir --upgrade pip \
 COPY . .
 RUN mkdir -p /app/data/images/test /app/data/faces /app/data/audio /app/data/database
 
-EXPOSE 8000
+EXPOSE 8000 8550
 
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
