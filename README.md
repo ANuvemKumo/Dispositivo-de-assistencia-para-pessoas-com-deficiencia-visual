@@ -1,42 +1,31 @@
 # Visão Ativa
 
-Protótipo modular de visão assistiva: recebe imagens JPEG de ESP32-S3 ou upload manual, detecta regiões faciais, classifica cores predominantes, tenta reconhecer texto e oferece o resultado em uma API e interface Flet.
+## Apresentação
 
-## Arquitetura
+O Visão Ativa é um protótipo de assistência visual que captura imagens do ambiente e apresenta informações sobre elas em formato visual e sonoro. Seu objetivo é oferecer às pessoas com deficiência visual dados complementares sobre a cena, como a presença de pessoas, cores predominantes e textos visíveis, por meio de uma interface acessível e de descrições em áudio. O sistema é experimental e não substitui recursos de orientação ou assistência especializados.
 
-ESP32 ou cliente Flet → FastAPI → OpenCV (redimensionamento, rosto, cor) + Tesseract OCR → SQLite/arquivos → Edge-TTS → Flet. O cliente Android comunica com um backend separado; não empacotamos OpenCV nem Tesseract no APK.
+## Tecnologias de desenvolvimento
 
-## Requisitos e instalação
+O processamento do servidor e a interface foram desenvolvidos em Python 3.11. FastAPI implementa a API que recebe as imagens, e Uvicorn executa o servidor HTTP. OpenCV e NumPy são usados na leitura e no processamento dos quadros, incluindo detecção de rostos e pessoas e estimativa de cores. A extração de texto é realizada pelo Tesseract OCR, integrado ao Python por pytesseract. Pillow dá suporte ao tratamento de imagens, enquanto Pydantic estrutura e valida os dados de resposta. A comunicação entre a interface e a API utiliza HTTPX, e python-multipart permite receber os quadros enviados como formulário multipart.
 
-Python 3.11 e Tesseract com idioma português são recomendados. No Windows:
+A interface foi construída com Flet e apresenta as análises em um navegador de computador ou dispositivo móvel. Para sintetizar descrições em áudio, o sistema utiliza Edge-TTS, que depende de conexão com a internet. Os resultados e o histórico são armazenados em SQLite, por meio da biblioteca padrão do Python. A identificação de pessoas por comparação facial é um recurso opcional implementado com face-recognition e dlib; sem esse componente, o sistema ainda pode detectar regiões faciais, mas não atribui uma identidade.
 
-```powershell
-py -3.11 -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn backend.main:app --host 0.0.0.0 --port 8000
-```
+O firmware da câmera foi escrito em C++ usando o framework Arduino para ESP32. Ele utiliza as bibliotecas esp_camera para capturar imagens, WiFi para conexão à rede sem fio e HTTPClient para enviar cada quadro JPEG à API por uma requisição HTTP POST. O projeto usa Docker para empacotar o ambiente do servidor e executar a API e a interface. A porta 8000 recebe as imagens e fornece os resultados; a porta 8550 disponibiliza a interface web.
 
-Abra `http://localhost:8000/docs`. Em outro terminal, rode `python -m frontend.main`. Configure `VISION_API_URL` quando a API estiver em outro computador.
+## Hardware e funcionamento
 
-## Uso com e sem ESP32
+O dispositivo de captura de referência é uma placa Freenove ESP32-S3-WROOM com câmera OV5640 e memória PSRAM. A placa conecta-se a uma rede Wi-Fi de 2,4 GHz e envia imagens JPEG ao computador que executa o servidor. A correspondência entre os pinos GPIO e a câmera depende da placa utilizada; por isso, o firmware contém o perfil de ligação da placa Freenove adotada no protótipo. O computador atua como unidade de processamento e armazenamento, e um navegador exibe a interface.
 
-O ESP32 deve usar o IP LAN do computador como servidor. Exemplo de integração está em `esp32/exemplos/camera_post.ino`; consulte `Documentação/esp32.md` para o formato de upload esperado e detalhes de placa. Para o fluxo local sem web, adicione imagens a `data/images/test/` e execute `python -m backend.vision.local_image_check`; o terminal mostra rostos, cor predominante e texto. JPEG, PNG e WebP até 8 MiB são aceitos pela API.
+O fluxo começa com a captura de um quadro pela ESP32 e seu envio para o endpoint `POST /api/frame`. A API valida a imagem e aciona os módulos de visão computacional e OCR. O sistema salva as imagens e os dados da análise, atualiza o resultado mais recente e, quando há descrição disponível, pode gerar áudio. A interface Flet consulta a API e apresenta a imagem analisada, o texto reconhecido, as cores predominantes, as detecções e os controles de reprodução. O transporte ocorre por quadros JPEG independentes, não por um fluxo de vídeo MJPEG contínuo.
 
-## Configuração
+## Sumário das documentações
 
-Variáveis principais: `DATABASE_PATH`, `DATA_DIR`, `MAX_UPLOAD_BYTES`, `MAX_IMAGE_WIDTH`, `MAX_IMAGE_HEIGHT`, `OCR_LANGUAGE`, `TTS_VOICE`, `IMAGE_RETENTION_HOURS`, `DEBUG`, `VISION_API_URL`. Valores padrão estão em `backend/config.py`. Edge-TTS precisa de internet; OCR depende do executável Tesseract local.
+O [índice da documentação](Documentação/README.md) apresenta a organização dos materiais do projeto. A [arquitetura](Documentação/arquitetura.md) descreve os componentes e suas relações, enquanto o [fluxograma](Documentação/fluxograma.md) representa visualmente o processamento de cada quadro. O documento sobre [dependências](Documentação/dependencias.md) registra as bibliotecas e ferramentas utilizadas.
 
-## Recursos e limitações
+As orientações para preparar e executar o sistema estão em [instalação](Documentação/instalacao.md), [Docker](Documentação/docker.md) e [aplicação de câmera ESP32 no Docker](Documentação/teste_interface_imagens.md). A documentação da [API](Documentação/api.md) detalha os endpoints; os textos sobre [FastAPI](Documentação/fastapi.md) e [Flet](Documentação/flet.md) apresentam as tecnologias usadas no servidor e na interface. O [fluxo de testes](Documentação/fluxo_de_testes.md) descreve a verificação manual integrada, e o guia de [testes](Documentação/testes.md) apresenta a análise local de imagens. Para falhas de execução, consulte a seção de [solução de problemas](Documentação/troubleshooting.md).
 
-Detecção Haar conta faces visíveis como estimativa de pessoas; não reconhece identidades. Cores HSV são predominâncias aproximadas. OCR usa Tesseract externo e pode retornar vazio se ausente. Edge-TTS depende de conectividade. HTTP foi pensado para LAN confiável; não exponha o servidor publicamente sem TLS e controles adicionais. A limpeza de imagens antigas ocorre no início do backend.
+O hardware e as comunicações são descritos em [sistema de câmera ESP32](Documentação/sistema_camera_esp32.md) e [ESP32](Documentação/esp32.md), que explicam a captura, a configuração e o firmware. A [comunicação Wi-Fi](Documentação/comunicacao_wifi.md) documenta o envio de quadros por HTTP, enquanto [comunicação Bluetooth](Documentação/comunicacao_bluetooth.md) registra essa tecnologia como possibilidade de expansão. O documento de [Android](Documentação/android.md) resume o estado do cliente móvel, e o guia de [Buildozer](Documentação/buildozer.md) explica a configuração experimental de empacotamento.
 
-## Android
+A descrição visual e a navegação da interface são apresentadas em [Design de Interface de Usuário](Documentação/Design%20de%20Interface%20de%20Usuario.md). Os métodos de visão computacional são detalhados em [OpenCV](Documentação/opencv.md), [reconhecimento de cores](Documentação/reconhecimento_cores.md) e [reconhecimento facial](Documentação/reconhecimento_facial.md), que também esclarece a diferença entre detectar rostos e identificar pessoas. A extração de texto e a síntese de fala são abordadas, respectivamente, em [OCR](Documentação/ocr.md) e [Edge-TTS](Documentação/edge_tts.md).
 
-O frontend é cliente remoto e precisa apontar para o IP do backend. `buildozer.spec` acompanha uma base Kivy, não empacota automaticamente Flet; veja [Buildozer](Documentação/buildozer.md) e valide o método de empacotamento Flet para a versão escolhida.
-
-## Estrutura
-
-`backend/` API, serviços, visão, banco e áudio; `frontend/` cliente; `esp32/` exemplo; `data/` artefatos locais; `Documentação/` guias; `tests/` reservado para suíte automatizada.
-
-Leia [Documentação/README.md](Documentação/README.md) para guias de API, arquitetura, bibliotecas, ESP32 e solução de problemas. O roteiro manual está em [Documentação/fluxo_de_testes.md](Documentação/fluxo_de_testes.md).
+O armazenamento é explicado em [banco de dados](Documentação/banco_de_dados.md) e [SQLite](Documentação/sqlite.md), incluindo o histórico de análises e os artefatos gerados.

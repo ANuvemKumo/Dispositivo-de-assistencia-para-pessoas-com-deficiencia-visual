@@ -18,7 +18,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger(__name__)
 app = FastAPI(title="Visão Ativa API", version="1.0.0", description="API do protótipo de visão assistiva")
 _latest: dict | None = None
-_last_ocr: tuple[str, float] = ("", 0.0)
+_last_ocr: tuple[str, float, str] = ("", 0.0, "")
 
 
 @app.on_event("startup")
@@ -60,9 +60,12 @@ async def receive_frame(file: UploadFile = File(...)):
     result["processed_image_url"] = f"/api/images/{processed_path.name}"
     text_key = result["message"].casefold()
     audio_path = ""
-    if result["message"] and (text_key != _last_ocr[0] or time.monotonic() - _last_ocr[1] > OCR_COOLDOWN):
-        audio_path = await text_to_speech(result["message"])
-        _last_ocr = (text_key, time.monotonic())
+    if result["message"]:
+        if text_key != _last_ocr[0] or time.monotonic() - _last_ocr[1] > OCR_COOLDOWN:
+            audio_path = await text_to_speech(result["message"])
+            _last_ocr = (text_key, time.monotonic(), audio_path)
+        else:
+            audio_path = _last_ocr[2]
     result["audio_url"] = f"/api/audio/{Path(audio_path).name}" if audio_path else None
     save_analysis(result, str(original_path), str(processed_path), audio_path or None)
     _latest = result
@@ -90,11 +93,6 @@ def audio_file(name: str):
     path = AUDIO_DIR / name
     if not path.is_file(): raise HTTPException(404, "Áudio não encontrado.")
     return FileResponse(path, media_type="audio/mpeg")
-
-
-@app.post("/api/analyze", response_model=AnalysisResult)
-async def analyze_upload(file: UploadFile = File(...)):
-    return await receive_frame(file)
 
 
 @app.get("/api/results/latest")
