@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: visao-ativa-backend
+    runtime: docker
+    region: virginia
+    plan: standard
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - backend/**
+        - Dockerfile
+        - .dockerignore
+        - requirements.txt
+        - requirements-face-recognition.txt
+        - render.yaml
+    disk:
+      name: visao-ativa-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: FACE_DATABASE_SOURCE
+        value: r2
+      - key: IMAGE_STORAGE
+        value: local
+      - key: DEBUG
+        value: "false"
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        value: faces

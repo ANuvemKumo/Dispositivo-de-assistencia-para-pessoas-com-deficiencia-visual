@@ -2,9 +2,10 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    DATA_DIR=/app/data
+    DATA_DIR=/app/data \
+    CMAKE_BUILD_PARALLEL_LEVEL=1
 
-# Set to 1 to enable optional identity recognition in the camera UI.
+# Face identification is part of the backend, so install it in the standard image.
 ARG INSTALL_FACE_RECOGNITION=1
 
 WORKDIR /app
@@ -38,4 +39,4 @@ RUN mkdir -p /app/data/images/test /app/data/faces /app/data/audio /app/data/dat
 
 EXPOSE 8000 8550
 
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

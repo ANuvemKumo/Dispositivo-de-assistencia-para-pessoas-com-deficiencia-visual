@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AnalysisResult(BaseModel):
@@ -7,6 +7,7 @@ class AnalysisResult(BaseModel):
     timestamp: datetime
     people_detected: int
     faces_detected: int
+    identities: list[dict] = Field(default_factory=list)
     colors: list[str]
     text_detected: list[str]
     message: str

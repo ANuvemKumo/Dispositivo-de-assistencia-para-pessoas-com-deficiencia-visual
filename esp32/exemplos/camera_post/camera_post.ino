@@ -17,18 +17,32 @@
 #include <esp_err.h>
 #include <esp_system.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
 #include <vector>
 
 // =====================================================
 // CONFIGURAÇÕES DE REDE
 // =====================================================
 
-const char* WIFI_SSID = "Desktop_F4748314";
-const char* WIFI_PASSWORD = "123456789";
+// Valores iniciais usados apenas quando ainda não houver credenciais salvas.
+// Configure a rede pelo app móvel via Bluetooth LE.
+String wifiSsid;
+String wifiPassword;
+Preferences wifiPreferences;
+volatile bool wifiCredentialsChanged = false;
 
-const char* SERVER_URL =
-    "http://192.168.1.26:8000/api/frame";
+static const char* WIFI_SERVICE_UUID = "7d2ea28a-f7bd-485a-bd9d-92ad6ecfe93e";
+static const char* WIFI_SSID_UUID = "7d2ea28b-f7bd-485a-bd9d-92ad6ecfe93e";
+static const char* WIFI_PASSWORD_UUID = "7d2ea28c-f7bd-485a-bd9d-92ad6ecfe93e";
+static const char* WIFI_APPLY_UUID = "7d2ea28d-f7bd-485a-bd9d-92ad6ecfe93e";
+
+// Troque pelo domínio HTTPS do serviço criado no Render.
+const char* SERVER_URL = "https://SEU-SERVICO.onrender.com/api/frame";
 
 // =====================================================
 // CONFIGURAÇÕES DE TRANSMISSÃO
@@ -240,6 +254,49 @@ bool initializeCamera() {
 // CONEXÃO WI-FI
 // =====================================================
 
+class WifiCredentialCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* characteristic) override {
+    const String uuid = String(characteristic->getUUID().toString().c_str());
+    const std::string value = characteristic->getValue();
+    if (uuid.equalsIgnoreCase(WIFI_SSID_UUID)) {
+      wifiSsid = String(value.c_str());
+      wifiPreferences.putString("ssid", wifiSsid);
+      Serial.println("[BLE] Nome da rede recebido.");
+    } else if (uuid.equalsIgnoreCase(WIFI_PASSWORD_UUID)) {
+      wifiPassword = String(value.c_str());
+      wifiPreferences.putString("password", wifiPassword);
+      Serial.println("[BLE] Senha recebida.");
+    } else if (uuid.equalsIgnoreCase(WIFI_APPLY_UUID) && value == "1") {
+      wifiCredentialsChanged = true;
+    }
+  }
+};
+
+void initializeBluetoothProvisioning() {
+  BLEDevice::init("Visao-Ativa-ESP32");
+  BLEDevice::setMTU(128);
+  BLEServer* server = BLEDevice::createServer();
+  BLEService* service = server->createService(WIFI_SERVICE_UUID);
+  BLECharacteristic* ssid = service->createCharacteristic(
+    WIFI_SSID_UUID, BLECharacteristic::PROPERTY_WRITE
+  );
+  BLECharacteristic* password = service->createCharacteristic(
+    WIFI_PASSWORD_UUID, BLECharacteristic::PROPERTY_WRITE
+  );
+  BLECharacteristic* apply = service->createCharacteristic(
+    WIFI_APPLY_UUID, BLECharacteristic::PROPERTY_WRITE
+  );
+  static WifiCredentialCallbacks callbacks;
+  ssid->setCallbacks(&callbacks);
+  password->setCallbacks(&callbacks);
+  apply->setCallbacks(&callbacks);
+  service->start();
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  advertising->addServiceUUID(WIFI_SERVICE_UUID);
+  advertising->start();
+  Serial.println("[BLE] Provisionamento ativo: Visao-Ativa-ESP32.");
+}
+
 void connectWiFi() {
 
   if (WiFi.status() == WL_CONNECTED) {
@@ -251,7 +308,12 @@ void connectWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
 
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  if (wifiSsid.isEmpty()) {
+    Serial.println("\n[WiFi] Sem credenciais. Configure pelo app via Bluetooth.");
+    return;
+  }
+
+  WiFi.begin(wifiSsid.c_str(), wifiPassword.c_str());
 
   uint8_t attempts = 0;
 
@@ -261,14 +323,12 @@ void connectWiFi() {
 
     Serial.print(".");
 
-    if (++attempts >= 20) {
+    if (++attempts >= 20) break;
+  }
 
-      attempts = 0;
-
-      Serial.println(
-        "\n[WiFi][AVISO] Ainda sem conexão; confirme senha e rede 2,4 GHz."
-      );
-    }
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("\n[WiFi][AVISO] Falha ao conectar; confirme a rede 2,4 GHz e senha.");
+    return;
   }
 
   Serial.printf(
@@ -302,7 +362,9 @@ bool sendFrame(camera_fb_t* frame) {
     return false;
   }
 
-  WiFiClient client;
+  WiFiClientSecure client;
+  // Render usa HTTPS; configure um certificado raiz para validação TLS em produção.
+  client.setInsecure();
   HTTPClient http;
 
   if (!http.begin(client, SERVER_URL)) {
@@ -411,6 +473,10 @@ void setup() {
 
   Serial.println("================================================");
 
+  wifiPreferences.begin("wifi", false);
+  wifiSsid = wifiPreferences.getString("ssid", "");
+  wifiPassword = wifiPreferences.getString("password", "");
+
   Serial.println(
     "[BOOT] Visão Ativa — ESP32-S3 + OV5640"
   );
@@ -465,6 +531,7 @@ void setup() {
   );
 
   connectWiFi();
+  initializeBluetoothProvisioning();
 
   Serial.println(
     "[BOOT] Sistema pronto para enviar quadros."
@@ -476,6 +543,14 @@ void setup() {
 // =====================================================
 
 void loop() {
+
+  if (wifiCredentialsChanged) {
+    wifiCredentialsChanged = false;
+    Serial.println("[WiFi] Novas credenciais recebidas; reconectando...");
+    WiFi.disconnect(true);
+    delay(300);
+    connectWiFi();
+  }
 
   // Verifica conexão Wi-Fi
   if (WiFi.status() != WL_CONNECTED) {

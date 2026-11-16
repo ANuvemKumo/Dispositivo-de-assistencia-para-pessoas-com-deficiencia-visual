@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Configurar Wi-Fi da ESP32</title>
+  <style>
+    body{font:16px system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;color:#211c3d}
+    label{display:block;margin:1rem 0 .3rem}input{box-sizing:border-box;width:100%;padding:.8rem;border:2px solid #211c3d;border-radius:.5rem}
+    button{margin-top:1.2rem;padding:.8rem 1rem;border:0;border-radius:.5rem;background:#3f3470;color:white;font-weight:700}
+    #status{min-height:3rem;margin-top:1rem}
+  </style>
+</head>
+<body>
+  <h1>Configurar Wi-Fi</h1>
+  <p>Use Chrome em Android e mantenha a ESP32 ligada e próxima. O Bluetooth só envia os dados ao dispositivo; a rede precisa ser Wi-Fi 2,4 GHz ou hotspot móvel compatível.</p>
+  <label for="ssid">Nome da rede (SSID)</label><input id="ssid" maxlength="32" autocomplete="off">
+  <label for="password">Senha do Wi-Fi</label><input id="password" type="password" maxlength="63" autocomplete="new-password">
+  <button id="connect">Conectar à ESP32</button>
+  <p id="status" role="status"></p>
+  <script>
+    const SERVICE='7d2ea28a-f7bd-485a-bd9d-92ad6ecfe93e';
+    const SSID='7d2ea28b-f7bd-485a-bd9d-92ad6ecfe93e';
+    const PASSWORD='7d2ea28c-f7bd-485a-bd9d-92ad6ecfe93e';
+    const APPLY='7d2ea28d-f7bd-485a-bd9d-92ad6ecfe93e';
+    const encoder=new TextEncoder();
+    const status=document.querySelector('#status');
+    document.querySelector('#connect').addEventListener('click',async()=>{
+      const ssid=document.querySelector('#ssid').value.trim();
+      const password=document.querySelector('#password').value;
+      if(!ssid){status.textContent='Informe o nome da rede.';return;}
+      if(!navigator.bluetooth){status.textContent='Web Bluetooth não está disponível. Abra este link no Chrome para Android.';return;}
+      try{
+        status.textContent='Selecione a ESP32 na janela do navegador…';
+        const device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
+        status.textContent='Conectando ao dispositivo…';
+        const server=await device.gatt.connect();
+        const service=await server.getPrimaryService(SERVICE);
+        await (await service.getCharacteristic(SSID)).writeValue(encoder.encode(ssid));
+        await (await service.getCharacteristic(PASSWORD)).writeValue(encoder.encode(password));
+        await (await service.getCharacteristic(APPLY)).writeValue(encoder.encode('1'));
+        status.textContent='Dados enviados. A ESP32 está tentando entrar na rede.';
+        document.querySelector('#password').value='';
+        setTimeout(()=>device.gatt.disconnect(),1500);
+      }catch(error){status.textContent=`Não foi possível configurar: ${error.message}`;}
+    });
+  </script>
+</body>
+</html>

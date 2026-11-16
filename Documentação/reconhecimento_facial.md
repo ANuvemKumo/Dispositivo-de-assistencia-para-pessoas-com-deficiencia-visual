@@ -1,18 +1,18 @@
-# Detecção facial e teste experimental de reconhecimento
+# Detecção e reconhecimento facial
 
-O pipeline principal usa Haar Cascade do OpenCV para localizar regiões que parecem rostos. Ele não reconhece nem atribui identidade. A contagem pode deixar de incluir pessoas de costas ou fora do quadro. Referência: https://docs.opencv.org/4.x/.
+O pipeline usa Haar Cascade do OpenCV para contar rostos e `face-recognition`/`dlib` para compará-los com a galeria. No Render, a galeria é lida do bucket privado R2 `faces`, com uma subpasta por pessoa. Localmente, o utilitário experimental continua aceitando `data/faces/`. A contagem pode deixar de incluir pessoas de costas ou fora do quadro. Referência: https://docs.opencv.org/4.x/.
 
 Há também um teste local, opcional e separado para comparar rostos com imagens cadastradas. Ele não altera o pipeline principal nem deve ser usado para controle de acesso ou decisões importantes. O resultado pode errar; valide os limiares e obtenha autorização das pessoas antes de cadastrar imagens faciais. As imagens ficam apenas no diretório local `data/faces/`, ignorado pelo Git.
 
 ## Construir a imagem Docker
 
-A imagem padrão não inclui reconhecimento de identidade. Construa a variante de teste, que instala `face_recognition`, `dlib`, CMake e compilador:
+O Dockerfile instala reconhecimento de identidade por padrão. Para compilar deliberadamente sem essa dependência, use:
 
 ```bash
-docker build --build-arg INSTALL_FACE_RECOGNITION=1 -t visao-ativa-face .
+docker build --build-arg INSTALL_FACE_RECOGNITION=0 -t visao-ativa-api .
 ```
 
-`face_recognition` depende de `dlib`, então a construção da imagem pode demorar. O argumento de build mantém essa dependência fora da imagem padrão do projeto.
+`face-recognition` depende de `dlib`; o Dockerfile limita a compilação a um processo paralelo (`CMAKE_BUILD_PARALLEL_LEVEL=1`) para reduzir o pico de memória do build.
 
 ## Cadastrar referências
 

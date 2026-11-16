@@ -1,4 +1,7 @@
 .git
+.aws/
+.codex/
+.agents/
 .venv
 __pycache__
 *.py[cod]
@@ -11,3 +14,12 @@ data/database/*
 data/images/*
 !data/images/test/.gitkeep
 data/faces
+.env
+.env.*
+frontend/
+tests/
+esp32/
+Documentação/
+docs/
+scripts/
+*.pdf

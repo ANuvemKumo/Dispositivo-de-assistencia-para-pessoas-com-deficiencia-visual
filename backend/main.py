@@ -5,13 +5,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
+import cv2
 
 from backend.api.models import AnalysisResult
 from backend.audio.tts import text_to_speech
-from backend.config import AUDIO_DIR, IMAGE_DIR, IMAGE_RETENTION_HOURS, MAX_UPLOAD_BYTES, OCR_COOLDOWN
+from backend.config import AUDIO_DIR, DATA_DIR, FACE_DATABASE_SOURCE, IMAGE_DIR, IMAGE_RETENTION_HOURS, MAX_UPLOAD_BYTES, OCR_COOLDOWN, R2_CONFIGURED
 from backend.database.database import history, initialize, save_analysis
 from backend.services.analysis_service import analyze
+from backend.services.face_database import sync_face_database
+from backend.services.image_storage import is_remote as images_use_r2, prune_images_before, read_image, save_image
+from backend.vision.face_recognizer import FaceRecognizer
 from backend.vision.image_processor import decode_image, encode_jpeg
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -19,10 +23,12 @@ log = logging.getLogger(__name__)
 app = FastAPI(title="Visão Ativa API", version="1.0.0", description="API do protótipo de visão assistiva")
 _latest: dict | None = None
 _last_ocr: tuple[str, float, str] = ("", 0.0, "")
+_face_recognizer: FaceRecognizer | None = None
 
 
 @app.on_event("startup")
 def startup() -> None:
+    global _face_recognizer
     initialize()
     cutoff = time.time() - IMAGE_RETENTION_HOURS * 3600
     for path in IMAGE_DIR.glob("*.*"):
@@ -30,11 +36,32 @@ def startup() -> None:
             if path.stat().st_mtime < cutoff: path.unlink()
         except OSError as exc:
             log.warning("Não foi possível remover %s: %s", path.name, exc)
+    if images_use_r2():
+        try:
+            prune_images_before(datetime.fromtimestamp(cutoff, timezone.utc))
+        except Exception:
+            log.exception("Falha ao aplicar retenção de imagens no Cloudflare R2")
+    use_r2_faces = FACE_DATABASE_SOURCE == "r2" or (
+        FACE_DATABASE_SOURCE == "auto" and R2_CONFIGURED
+    )
+    face_directory = DATA_DIR / ("faces-r2-cache" if use_r2_faces else "faces")
+    try:
+        if use_r2_faces:
+            count = sync_face_database(face_directory)
+            log.info("Fotos de referência sincronizadas do R2: %d", count)
+        _face_recognizer = FaceRecognizer(face_directory)
+        log.info("Reconhecimento facial pronto: %d referência(s)", len(_face_recognizer.encodings))
+    except Exception:
+        _face_recognizer = None
+        if FACE_DATABASE_SOURCE == "r2":
+            raise
+        log.exception("Banco facial indisponível; o backend continuará apenas detectando rostos")
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "backend_connected": True, "latest_frame": bool(_latest)}
+    return {"status": "ok", "backend_connected": True, "latest_frame": bool(_latest),
+            "face_database_loaded": _face_recognizer is not None}
 
 
 @app.post("/api/frame", response_model=AnalysisResult)
@@ -49,15 +76,28 @@ async def receive_frame(file: UploadFile = File(...)):
     try: image = decode_image(data)
     except ValueError as exc: raise HTTPException(400, str(exc)) from exc
     image_id = uuid.uuid4().hex
-    original_path = IMAGE_DIR / f"{image_id}.jpg"
-    processed_path = IMAGE_DIR / f"{image_id}_processed.jpg"
-    original_path.write_bytes(encode_jpeg(image))
+    original_name = f"{image_id}.jpg"
+    processed_name = f"{image_id}_processed.jpg"
+    original_bytes = encode_jpeg(image)
+    save_image(original_name, original_bytes)
     result, processed = analyze(image)
-    processed_path.write_bytes(encode_jpeg(processed))
+    identities = _face_recognizer.recognize(image) if _face_recognizer else []
+    result["identities"] = [
+        {"name": item["name"], "box": list(item["box"]), "distance": item["distance"]}
+        for item in identities
+    ]
+    for item in identities:
+        left, top, right, bottom = item["box"]
+        name = item["name"]
+        color = (0, 0, 255) if name == "Desconhecido" else (0, 200, 0)
+        cv2.rectangle(processed, (left, top), (right, bottom), color, 2)
+        cv2.putText(processed, name, (left, max(top - 10, 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+    processed_bytes = encode_jpeg(processed)
+    save_image(processed_name, processed_bytes)
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     result["processing_ms"] = round((time.perf_counter() - started) * 1000, 1)
-    result["image_url"] = f"/api/images/{original_path.name}"
-    result["processed_image_url"] = f"/api/images/{processed_path.name}"
+    result["image_url"] = f"/api/images/{original_name}"
+    result["processed_image_url"] = f"/api/images/{processed_name}"
     text_key = result["message"].casefold()
     audio_path = ""
     if result["message"]:
@@ -67,7 +107,8 @@ async def receive_frame(file: UploadFile = File(...)):
         else:
             audio_path = _last_ocr[2]
     result["audio_url"] = f"/api/audio/{Path(audio_path).name}" if audio_path else None
-    save_analysis(result, str(original_path), str(processed_path), audio_path or None)
+    save_analysis(result, original_name if images_use_r2() else str(IMAGE_DIR / original_name),
+                  processed_name if images_use_r2() else str(IMAGE_DIR / processed_name), audio_path or None)
     _latest = result
     log.info("Análise concluída: %s", result["message"])
     return result
@@ -76,15 +117,25 @@ async def receive_frame(file: UploadFile = File(...)):
 @app.get("/api/frame/latest")
 def latest_frame():
     if not _latest: raise HTTPException(404, "Ainda não há imagem recebida.")
-    return FileResponse(_latest["image_url"].replace("/api/images/", str(IMAGE_DIR) + "/"))
+    return image_file(_latest["image_url"].rsplit("/", 1)[-1])
 
 
 @app.get("/api/images/{name}")
 def image_file(name: str):
     if Path(name).name != name: raise HTTPException(400, "Nome de arquivo inválido.")
-    path = IMAGE_DIR / name
-    if not path.is_file(): raise HTTPException(404, "Imagem não encontrada.")
-    return FileResponse(path)
+    try:
+        data = read_image(name)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Imagem não encontrada.") from exc
+    except Exception as exc:
+        log.exception("Falha ao obter imagem %s", name)
+        raise HTTPException(503, "Armazenamento de imagens indisponível.") from exc
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/api/device/wifi-setup", response_class=HTMLResponse)
+def wifi_setup_page():
+    return FileResponse(Path(__file__).parent / "static" / "wifi_setup.html", media_type="text/html")
 
 
 @app.get("/api/audio/{name}")
@@ -109,4 +160,6 @@ def get_history(limit: int = 20):
 @app.get("/api/settings")
 def settings():
     from backend.config import DEBUG, MAX_IMAGE_HEIGHT, MAX_IMAGE_WIDTH
-    return {"debug": DEBUG, "max_image_width": MAX_IMAGE_WIDTH, "max_image_height": MAX_IMAGE_HEIGHT}
+    return {"debug": DEBUG, "max_image_width": MAX_IMAGE_WIDTH, "max_image_height": MAX_IMAGE_HEIGHT,
+            "image_storage": "cloudflare-r2" if images_use_r2() else "local",
+            "face_database_loaded": _face_recognizer is not None}
