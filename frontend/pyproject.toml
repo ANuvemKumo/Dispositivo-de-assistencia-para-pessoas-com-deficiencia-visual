@@ -1,0 +1,18 @@
+[project]
+name = "visao-ativa-mobile"
+version = "1.0.0"
+description = "Aplicativo móvel Visão Ativa"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "flet==0.25.2",
+    "httpx==0.28.1",
+]
+
+[tool.flet]
+org = "com.visaoativa"
+product = "Visão Ativa"
+company = "Visão Ativa"
+
+[tool.flet.app]
+path = "."
+module = "image_analysis.py"

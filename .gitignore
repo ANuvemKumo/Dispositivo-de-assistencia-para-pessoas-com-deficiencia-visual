@@ -5,6 +5,7 @@ __pycache__/
 build/
 bin/
 .buildozer/
+/frontend/.android-sdk/
 data/audio/*.mp3
 data/images/*
 !data/images/test/.gitkeep

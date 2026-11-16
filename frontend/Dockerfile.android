@@ -1,0 +1,35 @@
+FROM python:3.11-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/root/Android/sdk \
+    ANDROID_SDK_ROOT=/root/Android/sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    FLUTTER_HOME=/opt/flutter \
+    PATH=/opt/flutter/bin:/root/Android/sdk/cmdline-tools/latest/bin:/root/Android/sdk/platform-tools:/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    libglu1-mesa \
+    openjdk-17-jdk \
+    unzip \
+    xz-utils \
+    zip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.24.5-stable.tar.xz \
+      -o /tmp/flutter.tar.xz \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory /opt/flutter
+
+WORKDIR /app
+
+COPY pyproject.toml image_analysis.py build-apk.sh ./
+
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir flet==0.25.2 flet-cli==0.25.2 \
+    && chmod +x ./build-apk.sh
+
+CMD ["./build-apk.sh"]
