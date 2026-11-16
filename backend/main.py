@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 import cv2
 
-from backend.api.models import AnalysisResult
+from backend.api.models import AnalysisResult, SpeechRequest
 from backend.audio.tts import text_to_speech
 from backend.config import AUDIO_DIR, DATA_DIR, FACE_DATABASE_SOURCE, IMAGE_DIR, IMAGE_RETENTION_HOURS, MAX_UPLOAD_BYTES, OCR_COOLDOWN, R2_CONFIGURED
 from backend.database.database import history, initialize, save_analysis
@@ -144,6 +144,18 @@ def audio_file(name: str):
     path = AUDIO_DIR / name
     if not path.is_file(): raise HTTPException(404, "Áudio não encontrado.")
     return FileResponse(path, media_type="audio/mpeg")
+
+
+@app.post("/api/speech")
+async def create_speech(request: SpeechRequest):
+    """Create speech for the mobile app's recognized names and OCR text."""
+    phrase = request.text.strip()
+    if not phrase:
+        raise HTTPException(422, "O texto para leitura não pode estar vazio.")
+    path = await text_to_speech(phrase, request.speed)
+    if not path:
+        raise HTTPException(503, "O serviço de voz está indisponível no momento.")
+    return {"audio_url": f"/api/audio/{Path(path).name}"}
 
 
 @app.get("/api/results/latest")
