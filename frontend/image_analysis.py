@@ -1,6 +1,7 @@
 """Mobile-first Flet client for the ESP32 camera analysis stream."""
 import asyncio
 import base64
+import logging
 import os
 import secrets
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ API_URL = os.getenv(
     "VISION_API_URL",
     "https://dispositivo-de-assistencia-para-pessoas.onrender.com",
 ).rstrip("/")
+log = logging.getLogger(__name__)
 
 COLOR_SWATCHES = {
     "vermelho": "#e53935", "laranja": "#fb8c00", "amarelo": "#fdd835",
@@ -85,11 +87,12 @@ def main(page: ft.Page) -> None:
             }
         return PALETTES.get(state["theme"], PALETTES["Do Mar aos Céus"])
 
-    def text(value, size=12, weight=ft.FontWeight.W_500, color=None):
+    def text(value, size=12, weight=ft.FontWeight.W_500, color=None, max_lines=None):
         font_scale = TEXT_SCALES.get(state["text_size"], 1.0)
         return ft.Text(
             value, size=size * layout["scale"] * font_scale,
-            weight=weight, color=color or palette()["ink"],
+            weight=weight, color=color or palette()["ink"], max_lines=max_lines,
+            overflow=ft.TextOverflow.ELLIPSIS if max_lines else None,
         )
 
     def space(value):
@@ -160,7 +163,7 @@ def main(page: ft.Page) -> None:
 
     async def speak_text(phrase):
         if not phrase:
-            state["speech_status"] = "Ainda não há pessoa reconhecida nem texto para ler."
+            state["speech_status"] = "Ainda não há nome ou texto para ler."
             render()
             return
         try:
@@ -176,7 +179,8 @@ def main(page: ft.Page) -> None:
             audio_player.play()
             state["speech_status"] = "Lendo nome reconhecido e texto."
         except (httpx.HTTPError, KeyError, ValueError) as exc:
-            state["speech_status"] = f"Não foi possível gerar a voz: {exc}"
+            log.warning("Falha ao solicitar áudio de leitura: %s", exc)
+            state["speech_status"] = "Voz indisponível. Verifique a conexão e tente novamente."
         render()
 
     async def listen_description(_=None):
@@ -321,7 +325,7 @@ def main(page: ft.Page) -> None:
                             [ft.Icon(ft.Icons.CIRCLE, size=11 * s,
                                      color=c["accent2"] if state["camera_connected"] else c["ink"]),
                              ft.Column(
-                                 [text("Câmera ESP32", 12, ft.FontWeight.BOLD), text(state["status"], 11)],
+                                 [text("Câmera ESP32", 12, ft.FontWeight.BOLD), text(state["status"], 11, max_lines=2)],
                                  spacing=space(2), expand=True,
                              )],
                             spacing=space(9),
@@ -345,7 +349,7 @@ def main(page: ft.Page) -> None:
             body = ft.Column(
                 [text("Análise da câmera", 18, ft.FontWeight.BOLD), preview_card,
                  button("Ouvir nome e texto", ft.Icons.VOLUME_UP, listen_description, primary=True, expand=True),
-                 identity_card, text_card, text(state["speech_status"] or state["status"], 11)],
+                 identity_card, text_card, text(state["speech_status"] or state["status"], 11, max_lines=2)],
                 spacing=space(13), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
         else:
@@ -462,7 +466,7 @@ def main(page: ft.Page) -> None:
                     camera_settings,
                     button(f"Trocar tema · {state['theme']}", ft.Icons.PALETTE_OUTLINED,
                            switch_theme, expand=True),
-                    text(state["speech_status"], 11) if state["speech_status"] else ft.Container(),
+                    text(state["speech_status"], 11, max_lines=2) if state["speech_status"] else ft.Container(),
                 ],
                 spacing=space(12), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
@@ -583,7 +587,8 @@ def main(page: ft.Page) -> None:
                                 state["status"] = status
                                 render()
                 except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
-                    message = f"Não foi possível receber os quadros do backend: {exc}"
+                    log.warning("Falha ao receber análise do backend: %s", exc)
+                    message = "Backend sem resposta. Verifique a conexão."
                     if message != state["status"] or state["camera_connected"]:
                         state["status"] = message
                         state["camera_connected"] = False

@@ -36,6 +36,11 @@ A leitura em voz alta do APK usa o endpoint `/api/speech` do backend no Render.
 Depois de atualizar o backend, aguarde o deploy terminar antes de testar a voz no
 aplicativo.
 
+O controle de reprodução de áudio do APK é fornecido pelo pacote Flutter
+`flet_audio`, declarado em `frontend/pyproject.toml`. Se o APK mostrar
+`Unknown control: audio`, reconstrua a imagem Docker e o APK para que essa
+dependência entre no projeto Flutter empacotado.
+
 ## Alterações no frontend
 
 Depois de editar `frontend/image_analysis.py`, execute novamente o comando

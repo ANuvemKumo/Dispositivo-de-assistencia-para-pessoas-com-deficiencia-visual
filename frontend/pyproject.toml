@@ -12,6 +12,7 @@ dependencies = [
 org = "com.visaoativa"
 product = "Visão Ativa"
 company = "Visão Ativa"
+flutter.dependencies = ["flet_audio"]
 
 [tool.flet.app]
 path = "."
