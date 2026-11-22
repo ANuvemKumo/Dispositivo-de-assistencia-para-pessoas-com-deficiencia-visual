@@ -1,4 +1,4 @@
-FROM python:3.11-slim-bookworm
+FROM python:3.12-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     ANDROID_HOME=/root/Android/sdk \
@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.24.5-stable.tar.xz \
+RUN curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.44.7-stable.tar.xz \
       -o /tmp/flutter.tar.xz \
     && tar -xJf /tmp/flutter.tar.xz -C /opt \
     && rm /tmp/flutter.tar.xz \
@@ -29,7 +29,10 @@ WORKDIR /app
 COPY pyproject.toml image_analysis.py build-apk.sh ./
 
 RUN python -m pip install --no-cache-dir --upgrade pip \
-    && python -m pip install --no-cache-dir flet==0.25.2 flet-cli==0.25.2 \
+    && python -m pip install --no-cache-dir \
+        flet==0.86.5 \
+        flet-cli==0.86.5 \
+        git+https://github.com/MarkusPiotrowski/fleat \
     && chmod +x ./build-apk.sh
 
 CMD ["./build-apk.sh"]

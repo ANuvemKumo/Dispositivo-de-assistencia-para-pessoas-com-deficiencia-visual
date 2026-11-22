@@ -2,9 +2,10 @@
 name = "visao-ativa-mobile"
 version = "1.0.0"
 description = "Aplicativo móvel Visão Ativa"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.12,<3.13"
 dependencies = [
-    "flet==0.25.2",
+    "flet==0.86.5",
+    "flet-audio==0.86.5",
     "httpx==0.28.1",
 ]
 
@@ -12,8 +13,35 @@ dependencies = [
 org = "com.visaoativa"
 product = "Visão Ativa"
 company = "Visão Ativa"
-flutter.dependencies = ["flet_audio"]
 
 [tool.flet.app]
 path = "."
 module = "image_analysis.py"
+
+[tool.flet.android]
+dependencies = [
+    "pyjnius",
+    "git+https://github.com/MarkusPiotrowski/fleat",
+]
+proguard_rules = [
+    "-keep class com.fleat.** { *; }",
+    "-keep class org.jnius.** { *; }",
+]
+
+[tool.flet.android.permission]
+"android.permission.BLUETOOTH" = { maxSdkVersion = "30" }
+"android.permission.BLUETOOTH_ADMIN" = { maxSdkVersion = "30" }
+"android.permission.ACCESS_COARSE_LOCATION" = { maxSdkVersion = "30" }
+"android.permission.ACCESS_FINE_LOCATION" = { maxSdkVersion = "30" }
+"android.permission.BLUETOOTH_SCAN" = { usesPermissionFlags = "neverForLocation" }
+"android.permission.BLUETOOTH_CONNECT" = true
+"android.permission.VIBRATE" = true
+
+[tool.flet.android.feature]
+"android.hardware.bluetooth_le" = true
+
+[tool.flet.android.gradle_properties]
+"org.gradle.jvmargs" = "-Xmx2G -XX:MaxMetaspaceSize=1G -XX:ReservedCodeCacheSize=256m -XX:+HeapDumpOnOutOfMemoryError"
+"org.gradle.workers.max" = 1
+"org.gradle.parallel" = false
+"kotlin.compiler.execution.strategy" = "in-process"

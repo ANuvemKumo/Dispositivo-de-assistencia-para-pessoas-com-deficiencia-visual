@@ -41,8 +41,8 @@ static const char* WIFI_SSID_UUID = "7d2ea28b-f7bd-485a-bd9d-92ad6ecfe93e";
 static const char* WIFI_PASSWORD_UUID = "7d2ea28c-f7bd-485a-bd9d-92ad6ecfe93e";
 static const char* WIFI_APPLY_UUID = "7d2ea28d-f7bd-485a-bd9d-92ad6ecfe93e";
 
-// Troque pelo domínio HTTPS do serviço criado no Render.
-const char* SERVER_URL = "https://SEU-SERVICO.onrender.com/api/frame";
+// Endpoint público FastAPI no Render. O painel dashboard.render.com não recebe quadros.
+const char* SERVER_URL = "https://dispositivo-de-assistencia-para-pessoas.onrender.com/api/frame";
 
 // =====================================================
 // CONFIGURAÇÕES DE TRANSMISSÃO
@@ -50,8 +50,9 @@ const char* SERVER_URL = "https://SEU-SERVICO.onrender.com/api/frame";
 
 constexpr uint32_t FRAME_INTERVAL_MS = 1200;
 
-constexpr uint16_t HTTP_CONNECT_TIMEOUT_MS = 4000;
-constexpr uint16_t HTTP_READ_TIMEOUT_MS = 12000;
+constexpr uint16_t HTTP_CONNECT_TIMEOUT_MS = 10000;
+// O Render Free pode levar cerca de 50 s para acordar após ficar inativo.
+constexpr uint16_t HTTP_READ_TIMEOUT_MS = 65000;
 
 // =====================================================
 // PINAGEM DA CÂMERA
@@ -257,7 +258,8 @@ bool initializeCamera() {
 class WifiCredentialCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* characteristic) override {
     const String uuid = String(characteristic->getUUID().toString().c_str());
-    const std::string value = characteristic->getValue();
+    // Arduino-ESP32 BLECharacteristic::getValue() retorna String.
+    const String value = characteristic->getValue();
     if (uuid.equalsIgnoreCase(WIFI_SSID_UUID)) {
       wifiSsid = String(value.c_str());
       wifiPreferences.putString("ssid", wifiSsid);
@@ -362,8 +364,14 @@ bool sendFrame(camera_fb_t* frame) {
     return false;
   }
 
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[HTTP][AVISO] Quadro não enviado: ESP32 sem conexão Wi-Fi.");
+    return false;
+  }
+
   WiFiClientSecure client;
-  // Render usa HTTPS; configure um certificado raiz para validação TLS em produção.
+  // TEMPORÁRIO: HTTPS cifra o tráfego, mas setInsecure() não valida o servidor.
+  // Em produção, troque por setCACert() com uma CA confiável para o domínio Render.
   client.setInsecure();
   HTTPClient http;
 

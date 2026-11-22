@@ -1,3 +1,5 @@
+import asyncio
+import base64
 import logging
 import time
 import uuid
@@ -64,22 +66,7 @@ def health():
             "face_database_loaded": _face_recognizer is not None}
 
 
-@app.post("/api/frame", response_model=AnalysisResult)
-async def receive_frame(file: UploadFile = File(...)):
-    global _latest, _last_ocr
-    if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-        raise HTTPException(415, "Envie uma imagem JPEG, PNG ou WebP.")
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Imagem excede o limite de tamanho.")
-    started = time.perf_counter()
-    try: image = decode_image(data)
-    except ValueError as exc: raise HTTPException(400, str(exc)) from exc
-    image_id = uuid.uuid4().hex
-    original_name = f"{image_id}.jpg"
-    processed_name = f"{image_id}_processed.jpg"
-    original_bytes = encode_jpeg(image)
-    save_image(original_name, original_bytes)
+def analyze_with_identities(image):
     result, processed = analyze(image)
     identities = _face_recognizer.recognize(image) if _face_recognizer else []
     result["identities"] = [
@@ -92,6 +79,47 @@ async def receive_frame(file: UploadFile = File(...)):
         color = (0, 0, 255) if name == "Desconhecido" else (0, 200, 0)
         cv2.rectangle(processed, (left, top), (right, bottom), color, 2)
         cv2.putText(processed, name, (left, max(top - 10, 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+    return result, processed
+
+
+async def read_uploaded_image(file: UploadFile) -> bytes:
+    if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(415, "Envie uma imagem JPEG, PNG ou WebP.")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Imagem excede o limite de tamanho.")
+    return data
+
+
+@app.post("/api/analyze-image")
+async def analyze_test_image(file: UploadFile = File(...)):
+    """Analyze a user-selected test image without changing the live camera result."""
+    data = await read_uploaded_image(file)
+    started = time.perf_counter()
+    try:
+        image = decode_image(data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    result, processed = await asyncio.to_thread(analyze_with_identities, image)
+    result["timestamp"] = datetime.now(timezone.utc).isoformat()
+    result["processing_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    result["processed_image_base64"] = base64.b64encode(encode_jpeg(processed)).decode("ascii")
+    return result
+
+
+@app.post("/api/frame", response_model=AnalysisResult)
+async def receive_frame(file: UploadFile = File(...)):
+    global _latest, _last_ocr
+    data = await read_uploaded_image(file)
+    started = time.perf_counter()
+    try: image = decode_image(data)
+    except ValueError as exc: raise HTTPException(400, str(exc)) from exc
+    image_id = uuid.uuid4().hex
+    original_name = f"{image_id}.jpg"
+    processed_name = f"{image_id}_processed.jpg"
+    original_bytes = encode_jpeg(image)
+    save_image(original_name, original_bytes)
+    result, processed = await asyncio.to_thread(analyze_with_identities, image)
     processed_bytes = encode_jpeg(processed)
     save_image(processed_name, processed_bytes)
     result["timestamp"] = datetime.now(timezone.utc).isoformat()

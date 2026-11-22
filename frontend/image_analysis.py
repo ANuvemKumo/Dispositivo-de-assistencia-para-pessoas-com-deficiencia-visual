@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import logging
+import mimetypes
 import os
 import secrets
 from datetime import datetime, timezone
@@ -9,6 +10,7 @@ from datetime import datetime, timezone
 os.environ.setdefault("FLET_SECRET_KEY", secrets.token_urlsafe(32))
 
 import flet as ft
+import flet_audio as fta
 import httpx
 
 API_URL = os.getenv(
@@ -16,6 +18,11 @@ API_URL = os.getenv(
     "https://dispositivo-de-assistencia-para-pessoas.onrender.com",
 ).rstrip("/")
 log = logging.getLogger(__name__)
+
+WIFI_BLE_DEVICE_NAME = "Visao-Ativa-ESP32"
+WIFI_BLE_SSID_UUID = "7d2ea28b-f7bd-485a-bd9d-92ad6ecfe93e"
+WIFI_BLE_PASSWORD_UUID = "7d2ea28c-f7bd-485a-bd9d-92ad6ecfe93e"
+WIFI_BLE_APPLY_UUID = "7d2ea28d-f7bd-485a-bd9d-92ad6ecfe93e"
 
 COLOR_SWATCHES = {
     "vermelho": "#e53935", "laranja": "#fb8c00", "amarelo": "#fdd835",
@@ -49,6 +56,7 @@ def main(page: ft.Page) -> None:
         "camera_connected": False, "frame_timestamp": None, "people": "—", "faces": "—",
         "colors": [], "text": "—", "text_items": [], "identities": "—",
         "identity_names": [], "face_database_loaded": False, "speech_status": "",
+        "test_image_active": False, "test_image_timestamp": None,
     }
     state = defaults.copy()
     for key in PREFERENCE_KEYS:
@@ -63,12 +71,11 @@ def main(page: ft.Page) -> None:
     layout = {"scale": 1.0, "width": 390.0, "height": 844.0, "content_width": 390.0}
     last_auto_speech = {"value": ""}
     last_vibration = {"value": None}
-    audio_player = ft.Audio(src="")
-    page.overlay.append(audio_player)
-    haptic_factory = getattr(ft, "HapticFeedback", None)
-    haptic_feedback = haptic_factory() if haptic_factory else None
-    if haptic_feedback is not None:
-        page.overlay.append(haptic_feedback)
+    audio_player = {"control": None}
+    wifi_ble_device = {"device": None}
+    android_vibrator = {"service": None}
+    image_picker = ft.FilePicker()
+    page.services.append(image_picker)
 
     def prepare_frame(processed_bytes: bytes, identities: list[dict]):
         labels = [
@@ -103,7 +110,7 @@ def main(page: ft.Page) -> None:
         s = layout["scale"]
         return ft.Container(
             content=content, padding=space(padding), bgcolor=fill or c["panel"],
-            border=ft.border.all(2 * s, c["ink"]), border_radius=11 * s,
+            border=ft.Border.all(2 * s, c["ink"]), border_radius=11 * s,
             shadow=ft.BoxShadow(
                 blur_radius=0, spread_radius=0, color=c["ink"],
                 offset=ft.Offset(3 * s, 3 * s),
@@ -122,7 +129,7 @@ def main(page: ft.Page) -> None:
                 side=ft.BorderSide(2 * layout["scale"], c["ink"]),
                 shape=ft.RoundedRectangleBorder(radius=20 * layout["scale"]),
                 elevation=0,
-                padding=ft.padding.symmetric(horizontal=space(14), vertical=space(11)),
+                padding=ft.Padding.symmetric(horizontal=space(14), vertical=space(11)),
             ),
         )
 
@@ -146,9 +153,150 @@ def main(page: ft.Page) -> None:
     def open_camera_tab(_=None):
         set_value("tab", "Câmera")
 
+    wifi_ssid = ft.TextField(
+        label="Nome da rede Wi-Fi (SSID)",
+        value="",
+        autofocus=False,
+        text_size=14,
+    )
+    wifi_password = ft.TextField(
+        label="Senha do Wi-Fi",
+        password=True,
+        can_reveal_password=True,
+        text_size=14,
+    )
+    wifi_status = ft.Text(
+        "Conecte-se ao ESP32 para enviar os dados da rede.",
+        size=12,
+        selectable=True,
+    )
+
+    def close_wifi_dialog(_=None):
+        page.pop_dialog()
+        page.update()
+
+    async def find_wifi_device(_=None):
+        wifi_status.value = "Procurando Visão Ativa ESP32 por Bluetooth…"
+        wifi_ble_device["device"] = None
+        page.update()
+        try:
+            from fleat.Scanner import FleatScanner
+
+            device = await FleatScanner.find_device_by_name(WIFI_BLE_DEVICE_NAME)
+            if device is None:
+                wifi_status.value = (
+                    "ESP32 não encontrado. Ligue a câmera e mantenha-a próxima ao celular."
+                )
+            else:
+                wifi_ble_device["device"] = device
+                wifi_status.value = "ESP32 encontrado. Informe o Wi-Fi e a senha."
+        except ImportError:
+            log.exception("Biblioteca BLE nativa indisponível")
+            wifi_status.value = "Bluetooth nativo indisponível nesta versão do aplicativo."
+        except Exception:
+            log.exception("Falha ao procurar o ESP32 por Bluetooth LE")
+            wifi_status.value = (
+                "Não foi possível procurar o ESP32. Ative o Bluetooth e permita o acesso solicitado."
+            )
+        page.update()
+
+    async def send_wifi_credentials(_=None):
+        ssid = (wifi_ssid.value or "").strip()
+        password = wifi_password.value or ""
+        if not ssid:
+            wifi_status.value = "Informe o nome da rede Wi-Fi (SSID)."
+            page.update()
+            return
+        if len(ssid.encode("utf-8")) > 32:
+            wifi_status.value = "O nome da rede excede o limite de 32 bytes do Wi-Fi."
+            page.update()
+            return
+        if len(password.encode("utf-8")) > 63:
+            wifi_status.value = "A senha excede o limite de 63 bytes do Wi-Fi."
+            page.update()
+            return
+
+        wifi_status.value = "Conectando ao ESP32 e enviando a configuração…"
+        page.update()
+        try:
+            from fleat.Client import FleatClient
+            from fleat.Scanner import FleatScanner
+
+            device = wifi_ble_device["device"]
+            if device is None:
+                device = await FleatScanner.find_device_by_name(WIFI_BLE_DEVICE_NAME)
+            if device is None:
+                wifi_status.value = (
+                    "ESP32 não encontrado. Ligue a câmera e tente procurar novamente."
+                )
+                page.update()
+                return
+
+            # The BLE library's async context connects and disconnects cleanly.
+            async with FleatClient(device, lambda _client: None) as client:
+                await client.write_gatt_char(
+                    WIFI_BLE_SSID_UUID, ssid.encode("utf-8"), response=True
+                )
+                await client.write_gatt_char(
+                    WIFI_BLE_PASSWORD_UUID, password.encode("utf-8"), response=True
+                )
+                await client.write_gatt_char(
+                    WIFI_BLE_APPLY_UUID, b"1", response=True
+                )
+
+            try:
+                page.client_storage.set("visao_ativa.last_wifi_ssid", ssid)
+            except Exception:
+                pass
+            wifi_ble_device["device"] = None
+            wifi_status.value = (
+                "Dados enviados. O ESP32 está tentando conectar-se à rede Wi-Fi."
+            )
+        except ImportError:
+            log.exception("Biblioteca BLE nativa indisponível")
+            wifi_status.value = "Bluetooth nativo indisponível nesta versão do aplicativo."
+        except Exception:
+            log.exception("Falha ao enviar as credenciais Wi-Fi para o ESP32")
+            wifi_status.value = (
+                "Falha ao enviar os dados. Confira o Bluetooth, a senha e tente novamente."
+            )
+        page.update()
+
+    wifi_dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("Configurar Wi-Fi do ESP32"),
+        content=ft.Column(
+            [
+                ft.Text(
+                    "A conexão é feita diretamente pelo Bluetooth do aplicativo. "
+                    "Digite o nome da rede Wi-Fi e a senha.",
+                    size=13,
+                ),
+                wifi_ssid,
+                wifi_password,
+                wifi_status,
+            ],
+            tight=True,
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
+            width=320,
+        ),
+        actions=[
+            ft.TextButton("Procurar ESP32", on_click=find_wifi_device),
+            ft.TextButton("Enviar", on_click=send_wifi_credentials),
+            ft.TextButton("Fechar", on_click=close_wifi_dialog),
+        ],
+        actions_alignment=ft.MainAxisAlignment.END,
+    )
     def configure_device_wifi(_=None):
-        # The hosted HTTPS page uses Web Bluetooth in Chrome on Android.
-        page.launch_url(f"{API_URL}/api/device/wifi-setup")
+        try:
+            wifi_ssid.value = page.client_storage.get("visao_ativa.last_wifi_ssid") or ""
+        except Exception:
+            wifi_ssid.value = ""
+        wifi_password.value = ""
+        wifi_status.value = "Conecte-se ao ESP32 para enviar os dados da rede."
+        wifi_ble_device["device"] = None
+        page.show_dialog(wifi_dialog)
 
     def current_speech_text():
         recognized_names = [
@@ -167,33 +315,130 @@ def main(page: ft.Page) -> None:
             render()
             return
         try:
-            async with httpx.AsyncClient(timeout=25) as client:
+            # Render's free service can need 50+ seconds to wake from sleep.
+            async with httpx.AsyncClient(timeout=90) as client:
                 response = await client.post(
                     f"{API_URL}/api/speech",
                     json={"text": phrase, "speed": float(state["speed"])},
                 )
                 response.raise_for_status()
                 audio_url = response.json()["audio_url"]
-            audio_player.src = f"{API_URL}{audio_url}"
-            audio_player.update()
-            audio_player.play()
+            audio_source = f"{API_URL}{audio_url}"
+            player = audio_player["control"]
+            if player is None:
+                # Flet Audio rejects an empty src. Create it only after the
+                # backend has returned a playable URL.
+                player = fta.Audio(src=audio_source)
+                audio_player["control"] = player
+                page.services.append(player)
+                page.update()
+            else:
+                player.src = audio_source
+                player.update()
+            await player.play()
             state["speech_status"] = "Lendo nome reconhecido e texto."
-        except (httpx.HTTPError, KeyError, ValueError) as exc:
-            log.warning("Falha ao solicitar áudio de leitura: %s", exc)
+        except Exception:
+            log.exception("Falha ao solicitar ou reproduzir o áudio de leitura")
             state["speech_status"] = "Voz indisponível. Verifique a conexão e tente novamente."
         render()
 
     async def listen_description(_=None):
         await speak_text(current_speech_text())
 
+    async def import_test_image(_=None):
+        try:
+            selected_files = await image_picker.pick_files(
+                dialog_title="Escolher imagem para teste",
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["jpg", "jpeg", "png", "webp"],
+                allow_multiple=False,
+                with_data=True,
+            )
+            if not selected_files:
+                return
+            selected = selected_files[0]
+            if not selected.bytes:
+                state["status"] = "Não foi possível ler a imagem selecionada."
+                render()
+                return
+
+            state["status"] = "Enviando imagem para análise…"
+            render()
+            content_type = mimetypes.guess_type(selected.name)[0] or "application/octet-stream"
+            async with httpx.AsyncClient(timeout=120) as client:
+                response = await client.post(
+                    f"{API_URL}/api/analyze-image",
+                    files={"file": (selected.name, selected.bytes, content_type)},
+                )
+                response.raise_for_status()
+                result = response.json()
+
+            identities = result.get("identities", [])
+            labels = [
+                "Rosto desconhecido" if item.get("name") == "Desconhecido" else item.get("name", "")
+                for item in identities
+            ]
+            text_items = result.get("text_detected", [])
+            state.update({
+                "image": result.get("processed_image_base64"),
+                "people": str(result.get("people_detected", 0)),
+                "faces": str(result.get("faces_detected", 0)),
+                "colors": result.get("colors", []),
+                "text_items": text_items,
+                "text": "\n".join(text_items) or "Nenhum texto legível",
+                "identity_names": labels,
+                "identities": ", ".join(labels) or "Nenhum rosto detectado",
+                "test_image_active": True,
+                "test_image_timestamp": result.get("timestamp"),
+                "speech_status": "",
+                "status": "Imagem de teste analisada · câmera desconectada",
+            })
+            render()
+
+            phrase = current_speech_text()
+            last_auto_speech["value"] = ""
+            if phrase and state["read_aloud"]:
+                last_auto_speech["value"] = phrase
+                await speak_text(phrase)
+        except httpx.HTTPStatusError as exc:
+            log.warning("Backend rejeitou a imagem de teste: %s", exc)
+            state["status"] = "Imagem não aceita. Use JPG, PNG ou WebP de até 8 MB."
+            render()
+        except Exception:
+            log.exception("Falha ao importar ou analisar imagem de teste")
+            state["status"] = "Não foi possível analisar a imagem. Confira a conexão e tente novamente."
+            render()
+
     async def vibrate_if_enabled():
-        if not state["shake"] or haptic_feedback is None:
+        if not state["shake"]:
             return
         try:
-            haptic_feedback.vibrate()
+            # Flet's HapticFeedback control is not registered by the APK's
+            # Flutter client. Use Android's vibrator service through Pyjnius.
+            from jnius import autoclass
+
+            vibrator = android_vibrator["service"]
+            if vibrator is None:
+                application = autoclass("android.app.ActivityThread").currentApplication()
+                if application is None:
+                    return
+                vibrator = application.getSystemService("vibrator")
+                android_vibrator["service"] = vibrator
+            if vibrator is None or not vibrator.hasVibrator():
+                return
+
+            sdk_version = autoclass("android.os.Build$VERSION").SDK_INT
+            if sdk_version >= 26:
+                vibration_effect = autoclass("android.os.VibrationEffect")
+                effect = vibration_effect.createOneShot(
+                    120, vibration_effect.DEFAULT_AMPLITUDE
+                )
+                vibrator.vibrate(effect)
+            else:
+                vibrator.vibrate(120)
         except Exception:
             # Vibration is optional on devices without haptic hardware/support.
-            pass
+            log.debug("Vibração Android indisponível", exc_info=True)
 
     def nav_button(name, icon):
         c = palette()
@@ -211,7 +456,7 @@ def main(page: ft.Page) -> None:
             on_click=lambda _, tab=name: set_value("tab", tab),
             style=ft.ButtonStyle(
                 bgcolor=c["action"] if active else c["nav"],
-                padding=ft.padding.symmetric(horizontal=space(15), vertical=space(4)),
+                padding=ft.Padding.symmetric(horizontal=space(15), vertical=space(4)),
                 shape=ft.RoundedRectangleBorder(radius=5 * s),
             ),
         )
@@ -253,7 +498,7 @@ def main(page: ft.Page) -> None:
                     alignment=ft.MainAxisAlignment.CENTER,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                border=ft.border.all(s, c["ink"]), border_radius=8 * s,
+                border=ft.Border.all(s, c["ink"]), border_radius=8 * s,
             )
 
         visible_colors = state["colors"][:3]
@@ -261,7 +506,7 @@ def main(page: ft.Page) -> None:
             ft.Container(
                 width=38 * s, height=38 * s,
                 bgcolor=COLOR_SWATCHES.get(name.lower(), c["ink"]),
-                border=ft.border.all(2 * s, c["ink"]), border_radius=8 * s,
+                border=ft.Border.all(2 * s, c["ink"]), border_radius=8 * s,
             )
             for name in visible_colors
         ]
@@ -300,8 +545,8 @@ def main(page: ft.Page) -> None:
                             [
                                 ft.Container(
                                     width=48 * s, height=48 * s, bgcolor=c["accent"],
-                                    border=ft.border.all(2 * s, c["ink"]), border_radius=24 * s,
-                                    alignment=ft.alignment.center,
+                                    border=ft.Border.all(2 * s, c["ink"]), border_radius=24 * s,
+                                    alignment=ft.Alignment.CENTER,
                                     content=ft.Icon(ft.Icons.CAMERA_ALT, color=c["ink"], size=25 * s),
                                 ),
                                 ft.Column(
@@ -313,7 +558,7 @@ def main(page: ft.Page) -> None:
                             ], spacing=space(10),
                         ),
                         padding=space(11), bgcolor=c["panel"],
-                        border=ft.border.all(2 * s, c["ink"]), border_radius=11 * s,
+                        border=ft.Border.all(2 * s, c["ink"]), border_radius=11 * s,
                         shadow=ft.BoxShadow(
                             blur_radius=0, spread_radius=0, color=c["ink"],
                             offset=ft.Offset(3 * s, 3 * s),
@@ -346,10 +591,20 @@ def main(page: ft.Page) -> None:
                 spacing=space(12), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
         elif state["tab"] == "Câmera":
+            camera_controls = [
+                button("Ouvir nome e texto", ft.Icons.VOLUME_UP, listen_description, primary=True, expand=True),
+            ]
+            if not state["camera_connected"]:
+                camera_controls.append(
+                    button("Importar imagem para teste", ft.Icons.UPLOAD_FILE,
+                           import_test_image, expand=True)
+                )
+            camera_controls.extend([
+                identity_card, text_card,
+                text(state["speech_status"] or state["status"], 11, max_lines=2),
+            ])
             body = ft.Column(
-                [text("Análise da câmera", 18, ft.FontWeight.BOLD), preview_card,
-                 button("Ouvir nome e texto", ft.Icons.VOLUME_UP, listen_description, primary=True, expand=True),
-                 identity_card, text_card, text(state["speech_status"] or state["status"], 11, max_lines=2)],
+                [text("Análise da câmera", 18, ft.FontWeight.BOLD), preview_card, *camera_controls],
                 spacing=space(13), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
         else:
@@ -423,7 +678,7 @@ def main(page: ft.Page) -> None:
                         color=("#111111" if state["contrast"] else
                                "#FFFFFF" if state["theme"] == "P&B" and state["text_size"] == size_name
                                else c["ink"]),
-                        padding=ft.padding.symmetric(horizontal=space(12), vertical=space(8)),
+                        padding=ft.Padding.symmetric(horizontal=space(12), vertical=space(8)),
                     ),
                 )
                 for size_name in TEXT_SCALES
@@ -440,7 +695,7 @@ def main(page: ft.Page) -> None:
             camera_settings = card(
                 ft.Column(
                     [text("Conexão da câmera", 13, ft.FontWeight.BOLD),
-                     text("Configure o Wi-Fi da ESP32 pelo Bluetooth LE.", 11),
+                     text("Conecte ao ESP32 e informe o SSID e a senha.", 11),
                      button("Configurar Wi-Fi da ESP32", ft.Icons.BLUETOOTH,
                             configure_device_wifi, primary=True, expand=True)],
                     spacing=space(9), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
@@ -483,11 +738,11 @@ def main(page: ft.Page) -> None:
                          color=c["accent2"] if state["camera_connected"] else c["ink"])],
                 spacing=space(7),
             ),
-            padding=ft.padding.only(left=space(16), right=space(16), top=space(9), bottom=space(7)),
+            padding=ft.Padding.only(left=space(16), right=space(16), top=space(9), bottom=space(7)),
         )
         content = ft.Container(
             content=body, expand=True,
-            padding=ft.padding.only(left=space(16), right=space(16), top=space(6), bottom=space(9)),
+            padding=ft.Padding.only(left=space(16), right=space(16), top=space(6), bottom=space(9)),
         )
         navigation = ft.Container(
             content=ft.Row(
@@ -496,7 +751,7 @@ def main(page: ft.Page) -> None:
                  nav_button("Ajustes", ft.Icons.SETTINGS_OUTLINED)],
                 alignment=ft.MainAxisAlignment.SPACE_AROUND,
             ),
-            bgcolor=c["nav"], padding=ft.padding.symmetric(vertical=space(6)),
+            bgcolor=c["nav"], padding=ft.Padding.symmetric(vertical=space(6)),
         )
         app_column = ft.Column([header, content, navigation], expand=True, spacing=0)
         app_shell = ft.Container(
@@ -527,14 +782,26 @@ def main(page: ft.Page) -> None:
                         new_status = "Aguardando o primeiro quadro do ESP32…"
                         if state["status"] != new_status or state["camera_connected"]:
                             state["camera_connected"] = False
-                            state["status"] = new_status
+                            if not state["test_image_active"]:
+                                state["status"] = new_status
                             render()
                     else:
                         result_response = await client.get(f"{API_URL}/api/results/latest")
                         result_response.raise_for_status()
                         result_data = result_response.json()
                         stamp = result_data.get("timestamp")
-                        if stamp and stamp != state["frame_timestamp"]:
+                        stamp_time = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
+                        test_stamp = state["test_image_timestamp"]
+                        test_time = datetime.fromisoformat(test_stamp.replace("Z", "+00:00")) if test_stamp else None
+                        older_than_test_image = bool(
+                            state["test_image_active"] and stamp_time and test_time
+                            and stamp_time <= test_time
+                        )
+                        if older_than_test_image:
+                            pass
+                        elif stamp and stamp != state["frame_timestamp"]:
+                            frame_age = (datetime.now(timezone.utc) - stamp_time).total_seconds() if stamp_time else 999
+                            camera_connected = frame_age < 8
                             processed_response = await client.get(
                                 f"{API_URL}{result_data['processed_image_url']}"
                             )
@@ -554,9 +821,14 @@ def main(page: ft.Page) -> None:
                                 "identity_names": labels,
                                 "identities": ", ".join(labels) or "Nenhum rosto detectado",
                                 "frame_timestamp": stamp,
-                                "camera_connected": True,
+                                "camera_connected": camera_connected,
+                                "test_image_active": False,
+                                "test_image_timestamp": None,
                                 "speech_status": "",
-                                "status": "Câmera ESP32 conectada · quadro atualizado",
+                                "status": (
+                                    "Câmera ESP32 conectada · quadro atualizado"
+                                    if camera_connected else "Último quadro recebido; câmera desconectada"
+                                ),
                             })
                             if not face_database_loaded:
                                 state["status"] += " · banco facial indisponível"
@@ -565,7 +837,7 @@ def main(page: ft.Page) -> None:
                             face_count = int(result_data.get("faces_detected", 0))
                             names = tuple(labels)
                             face_signature = names or ((f"rosto:{face_count}",) if face_count else ())
-                            if face_signature and face_signature != last_vibration["value"]:
+                            if camera_connected and face_signature and face_signature != last_vibration["value"]:
                                 last_vibration["value"] = face_signature
                                 await vibrate_if_enabled()
                             elif not face_signature:
@@ -574,11 +846,10 @@ def main(page: ft.Page) -> None:
                             phrase = current_speech_text()
                             if not phrase:
                                 last_auto_speech["value"] = ""
-                            if state["read_aloud"] and phrase and phrase != last_auto_speech["value"]:
+                            if camera_connected and state["read_aloud"] and phrase and phrase != last_auto_speech["value"]:
                                 last_auto_speech["value"] = phrase
                                 await speak_text(phrase)
                         else:
-                            stamp_time = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
                             age = (datetime.now(timezone.utc) - stamp_time).total_seconds() if stamp_time else 999
                             connected = age < 8
                             status = "Câmera ESP32 conectada" if connected else "Sem novos quadros da câmera ESP32"

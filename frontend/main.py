@@ -23,7 +23,7 @@ def main(page: ft.Page):
 
     def card(content, padding=14):
         return ft.Container(content=content, padding=padding, bgcolor="white",
-                            border=ft.border.all(1, "#d9dee7"), border_radius=16)
+                            border=ft.Border.all(1, "#d9dee7"), border_radius=16)
 
     async def poll(_=None):
         try:

@@ -15,8 +15,20 @@ fi
 yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
 "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
     platform-tools \
-    'platforms;android-34' \
-    'build-tools;34.0.0' \
-    'ndk;26.1.10909125'
+    'platforms;android-36' \
+    'build-tools;36.0.0'
 
-flet build apk --verbose
+# Flet 0.25 left Groovy Gradle files in the cached project. When both file
+# formats exist, Gradle selects those older files (AGP 8.3.1) over Flet 0.86's
+# Kotlin DSL template (AGP 8.11.1). Remove only the stale generated configs;
+# keep the APK, SDK and all downloaded build caches.
+ANDROID_PROJECT="$PWD/build/flutter/android"
+if [ -d "$ANDROID_PROJECT" ]; then
+    rm -f \
+        "$ANDROID_PROJECT/settings.gradle" \
+        "$ANDROID_PROJECT/build.gradle" \
+        "$ANDROID_PROJECT/app/build.gradle"
+fi
+
+python -m fleat setup-android
+flet build apk --python-version 3.12 --arch arm64-v8a --verbose

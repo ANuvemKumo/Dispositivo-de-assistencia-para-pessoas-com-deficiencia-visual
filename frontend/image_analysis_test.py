@@ -67,7 +67,7 @@ def main(page: ft.Page) -> None:
         c = palette()
         scale = layout["scale"]
         return ft.Container(content=content, padding=padding * scale, bgcolor=fill or c["panel"],
-                            border=ft.border.all(2 * scale, c["ink"]), border_radius=11 * scale,
+                            border=ft.Border.all(2 * scale, c["ink"]), border_radius=11 * scale,
                             shadow=ft.BoxShadow(blur_radius=0, spread_radius=0, color=c["ink"], offset=ft.Offset(3 * scale, 3 * scale)))
 
     def button(title, icon, action, primary=False, expand=False):
@@ -77,7 +77,7 @@ def main(page: ft.Page) -> None:
             style=ft.ButtonStyle(color="#FFFFFF" if primary and state["theme"] == "P&B" else c["ink"],
                 bgcolor=c["action"] if primary else c["bg"], side=ft.BorderSide(2, c["ink"]),
                 shape=ft.RoundedRectangleBorder(radius=20), elevation=0,
-                padding=ft.padding.symmetric(horizontal=12 * scale, vertical=10 * scale)))
+                padding=ft.Padding.symmetric(horizontal=12 * scale, vertical=10 * scale)))
 
     def set_value(key, value):
         state[key] = value
@@ -113,7 +113,7 @@ def main(page: ft.Page) -> None:
                               horizontal_alignment=ft.CrossAxisAlignment.CENTER),
             on_click=lambda _, tab=name: set_value("tab", tab),
             style=ft.ButtonStyle(bgcolor=c["action"] if active else c["nav"],
-                                 padding=ft.padding.symmetric(horizontal=18 * s, vertical=2 * s),
+                                 padding=ft.Padding.symmetric(horizontal=18 * s, vertical=2 * s),
                                  shape=ft.RoundedRectangleBorder(radius=4 * s)))
 
     def render():
@@ -137,12 +137,12 @@ def main(page: ft.Page) -> None:
                  if state["image"] else ft.Container(width=196 * s, height=130 * s,
                      content=ft.Column([ft.Icon(ft.Icons.IMAGE_OUTLINED, size=28 * s, color=c["ink"]), text("Prévia da imagem", 10)],
                                        alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-                     border=ft.border.all(s, c["ink"]), border_radius=8 * s))
+                     border=ft.Border.all(s, c["ink"]), border_radius=8 * s))
         identity_title = state["identities"].split(",")[0] if state["identities"] != "—" else "Análise da imagem"
         visible_colors = state["colors"][:3]
         swatches = [ft.Container(width=42 * s, height=42 * s,
                     bgcolor=COLOR_SWATCHES.get(name.lower(), c["ink"]),
-                    border=ft.border.all(2 * s, c["ink"]), border_radius=8 * s)
+                    border=ft.Border.all(2 * s, c["ink"]), border_radius=8 * s)
                     for name in visible_colors]
         if len(visible_colors) > 1:
             color_names = f"{', '.join(name.capitalize() for name in visible_colors[:-1])} e {visible_colors[-1].capitalize()}"
@@ -171,11 +171,11 @@ def main(page: ft.Page) -> None:
             body = ft.Column([
                 text("NewVision", 18, ft.FontWeight.BOLD), text("Aponte a câmera. Eu descrevo.", 12),
                 ft.Container(content=ft.Row([ft.Container(width=46 * s, height=46 * s, bgcolor=c["accent"],
-                    border=ft.border.all(2 * s, c["ink"]), border_radius=24 * s, alignment=ft.alignment.center,
+                    border=ft.Border.all(2 * s, c["ink"]), border_radius=24 * s, alignment=ft.Alignment.CENTER,
                     content=ft.Icon(ft.Icons.CAMERA_ALT, color=c["ink"], size=24 * s)),
                     ft.Column([text("Ver câmera ao vivo", 14, ft.FontWeight.BOLD), text("Quadros enviados pelo ESP32", 9)], spacing=1 * s, expand=True),
                     ft.Icon(ft.Icons.ARROW_FORWARD_IOS, size=14 * s, color=c["ink"])], spacing=9 * s), padding=9 * s,
-                    bgcolor=c["panel"], border=ft.border.all(2 * s, c["ink"]), border_radius=11 * s,
+                    bgcolor=c["panel"], border=ft.Border.all(2 * s, c["ink"]), border_radius=11 * s,
                     shadow=ft.BoxShadow(blur_radius=0, spread_radius=0, color=c["ink"], offset=ft.Offset(3 * s, 3 * s)), on_click=open_camera_tab),
                 card(ft.Row([ft.Icon(ft.Icons.CIRCLE, size=10 * s,
                                      color=c["accent2"] if state["camera_connected"] else c["ink"]),
@@ -225,12 +225,12 @@ def main(page: ft.Page) -> None:
         elif screen_height >= 720:
             body.alignment = ft.MainAxisAlignment.SPACE_EVENLY
         header = ft.Container(ft.Row([ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=18 * s), text("Visão Ativa", 13, ft.FontWeight.BOLD), ft.Container(expand=True),
-                                     ft.Icon(ft.Icons.CIRCLE, size=9 * s, color=c["accent2"] if state["camera_connected"] else c["ink"])], spacing=6 * s), padding=ft.padding.only(left=15 * s, right=15 * s, top=8 * s, bottom=5 * s))
+                                     ft.Icon(ft.Icons.CIRCLE, size=9 * s, color=c["accent2"] if state["camera_connected"] else c["ink"])], spacing=6 * s), padding=ft.Padding.only(left=15 * s, right=15 * s, top=8 * s, bottom=5 * s))
         content = ft.Container(content=body, expand=True,
-                               padding=ft.padding.only(left=15 * s, right=18 * s, top=5 * s, bottom=8 * s))
+                               padding=ft.Padding.only(left=15 * s, right=18 * s, top=5 * s, bottom=8 * s))
         navigation = ft.Container(
             content=ft.Row([nav_button("Início", ft.Icons.HOME_OUTLINED), nav_button("Câmera", ft.Icons.CAMERA_ALT_OUTLINED), nav_button("Ajustes", ft.Icons.SETTINGS_OUTLINED)], alignment=ft.MainAxisAlignment.SPACE_AROUND),
-            bgcolor=c["nav"], padding=ft.padding.symmetric(vertical=5 * s))
+            bgcolor=c["nav"], padding=ft.Padding.symmetric(vertical=5 * s))
         app_column = ft.Column([header, content, navigation], expand=True, spacing=0)
         app_shell = ft.Container(content=app_column, width=layout["content_width"],
                                   height=max(layout["height"], 320), bgcolor=c["bg"])
