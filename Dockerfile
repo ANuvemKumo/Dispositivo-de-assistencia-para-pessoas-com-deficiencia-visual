@@ -11,13 +11,15 @@ ARG INSTALL_FACE_RECOGNITION=1
 WORKDIR /app
 
 # OpenCV needs the shared graphics libraries; Tesseract and its language data
-# enable local Portuguese/English OCR inside the container.
+# enable local Portuguese/English OCR and offline Portuguese speech synthesis.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     libsm6 \
     libxext6 \
     libxrender1 \
+    espeak-ng \
+    lame \
     tesseract-ocr \
     tesseract-ocr-por \
     tesseract-ocr-eng \

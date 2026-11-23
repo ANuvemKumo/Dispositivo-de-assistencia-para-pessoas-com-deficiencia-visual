@@ -28,7 +28,7 @@ O transporte é uma sequência de quadros JPEG enviados por HTTP POST. Não é u
 1. A ESP32 conecta ao Wi-Fi e inicializa a câmera com o perfil GPIO correspondente à placa.
 2. A cada ciclo, captura um JPEG e envia o campo multipart `file` para `http://IP_DO_COMPUTADOR:8000/api/frame`.
 3. A API rejeita tipos não aceitos ou imagens acima de 8 MiB, redimensiona a imagem e executa detecção de rostos e pessoas, cores predominantes e OCR.
-4. A API salva as imagens original e processada, atualiza o resultado mais recente e tenta gerar áudio com Edge-TTS.
+4. A API salva as imagens original e processada e atualiza o resultado mais recente. O app solicita a fala apenas quando o texto reconhecido muda.
 5. A interface Flet consulta o resultado. Quando recebe um timestamp novo, exibe a imagem processada, os dados e o nome reconhecido caso o banco facial opcional esteja disponível.
 
 ## Dados e serviços
@@ -74,4 +74,4 @@ O módulo ESP32-S3-WROOM não determina sozinho a ligação entre os GPIOs e a c
 - Detecção de rosto não garante que todas as pessoas sejam encontradas. Identificação depende do pacote opcional e das fotos em `data/faces/`.
 - OCR e cores são estimativas dependentes da iluminação, resolução e conteúdo do quadro.
 - HTTP não criptografa o tráfego; mantenha o protótipo em uma rede local confiável e não publique essas portas diretamente na internet.
-- Edge-TTS precisa de conectividade externa; se falhar, a análise de imagem continua disponível sem áudio.
+- A síntese de voz do backend usa eSpeak NG localmente. O app também tenta usar a voz instalada no Android se a API de fala estiver indisponível.

@@ -12,7 +12,7 @@ flowchart TD
   F --> H
   G --> H
   H --> I[SQLite e arquivos temporários]
-  H --> J[Edge-TTS]
+  H --> J[eSpeak NG + LAME]
   I --> K[Flet]
   J --> K
   K --> L[Usuário]
@@ -23,6 +23,6 @@ flowchart LR
   ESP[ESP32 / teste local] -->|HTTP upload| API[FastAPI]
   API --> V[Serviços de visão OpenCV]
   V --> DB[(SQLite)]
-  V --> TTS[Edge-TTS]
+  V --> TTS[eSpeak NG + LAME]
   API <-->|HTTP JSON/imagens/áudio| APP[Flet desktop/Android]
 ```

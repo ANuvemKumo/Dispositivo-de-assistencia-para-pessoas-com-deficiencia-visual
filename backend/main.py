@@ -126,8 +126,8 @@ async def receive_frame(file: UploadFile = File(...)):
     result["image_url"] = f"/api/images/{original_name}"
     result["processed_image_url"] = f"/api/images/{processed_name}"
     # The APK requests speech only when the recognized phrase changes. Do not
-    # synthesize audio in the camera POST path: that adds network latency to
-    # every frame and ties camera delivery to the external Edge-TTS service.
+    # synthesize audio in the camera POST path: the APK requests speech only
+    # when recognized content changes, keeping audio work off camera uploads.
     audio_path = None
     result["audio_url"] = None
     save_analysis(result, original_name if images_use_r2() else str(IMAGE_DIR / original_name),

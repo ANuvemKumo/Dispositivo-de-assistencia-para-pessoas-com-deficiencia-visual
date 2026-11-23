@@ -61,9 +61,9 @@ ajuste `--arch` em `frontend/build-apk.sh`; isso aumenta o trabalho e a memória
 usados no build.
 
 A leitura em voz alta tenta primeiro o endpoint `/api/speech` do backend no
-Render. Se Edge-TTS estiver indisponível, o app usa a voz em português instalada
-no próprio Android. Se necessário, instale uma voz em português nas configurações
-de texto para voz do celular.
+Render, que sintetiza localmente com eSpeak NG. Se a API estiver indisponível, o
+app usa a voz em português instalada no próprio Android. Se necessário, instale
+uma voz em português nas configurações de texto para voz do celular.
 
 O controle de reprodução de áudio do APK é fornecido pela extensão Flet
 `flet-audio`, declarada em `frontend/pyproject.toml`. Se o APK mostrar

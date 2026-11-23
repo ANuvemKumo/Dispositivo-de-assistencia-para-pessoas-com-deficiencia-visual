@@ -20,6 +20,6 @@ No PowerShell, use o caminho atual desta forma:
 docker run --rm --name visao-ativa -p 8000:8000 -v "${PWD}/data:/app/data" visao-ativa
 ```
 
-A API e a documentação ficam disponíveis em `http://localhost:8000` e `http://localhost:8000/docs`. Para interromper, pressione `Ctrl+C`. O volume mantém o histórico SQLite e os arquivos fora do ciclo de vida do container. Para definir configurações, passe variáveis com `-e`, por exemplo `-e TTS_VOICE=pt-BR-AntonioNeural`.
+A API e a documentação ficam disponíveis em `http://localhost:8000` e `http://localhost:8000/docs`. Para interromper, pressione `Ctrl+C`. O volume mantém o histórico SQLite e os arquivos fora do ciclo de vida do container. A voz local padrão é `pt-br`; para selecionar outra voz eSpeak NG instalada, passe `-e ESPEAK_VOICE=pt`.
 
 O comando padrão do container inicia apenas o backend. Para o modo de câmera usado pelo teste Flet, construa a imagem com a dependência facial opcional e siga o comando de [execução da câmera ESP32 no Docker](teste_interface_imagens.md); esse comando inicia o backend e a interface no mesmo container e publica as portas 8000 e 8550. Em um telefone Android, `localhost` aponta para o próprio telefone; use o IP do computador na rede local. Não exponha a porta diretamente à internet.

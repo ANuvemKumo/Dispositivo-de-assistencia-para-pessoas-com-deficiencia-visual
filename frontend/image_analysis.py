@@ -78,7 +78,7 @@ def main(page: ft.Page) -> None:
     audio_player = {"control": None}
     wifi_ble_device = {"device": None}
     android_vibrator = {"service": None}
-    android_tts = {"service": None, "listener": None, "ready": None}
+    android_tts = {"service": None, "listener": None}
     permission_handler = fph.PermissionHandler()
     image_picker = ft.FilePicker()
     page.services.append(image_picker)
@@ -398,8 +398,8 @@ def main(page: ft.Page) -> None:
         state["speech_status"] = "Preparando a leitura em voz alta…"
         render()
         try:
-            # Render's free service can need 50+ seconds to wake from sleep.
-            async with httpx.AsyncClient(timeout=90) as client:
+            # If the remote service is unavailable, fall back to Android TTS promptly.
+            async with httpx.AsyncClient(timeout=15) as client:
                 response = await client.post(
                     f"{API_URL}/api/speech",
                     json={"text": phrase, "speed": float(state["speed"])},
@@ -445,7 +445,7 @@ def main(page: ft.Page) -> None:
                         raise RuntimeError("Contexto Android indisponível")
                     listener = TtsInitListener()
                     tts = autoclass("android.speech.tts.TextToSpeech")(application, listener)
-                    android_tts.update(service=tts, listener=listener, ready=None)
+                    android_tts.update(service=tts, listener=listener)
                     for _ in range(100):
                         if listener.status is not None:
                             break
@@ -459,8 +459,10 @@ def main(page: ft.Page) -> None:
                 if language_status < tts_class.LANG_AVAILABLE:
                     raise RuntimeError("Voz em português não está instalada no Android")
                 tts.setSpeechRate(max(0.5, min(2.0, float(state["speed"]))))
+                utterance_id = f"visao-ativa-{int(time.time())}"
+                params = autoclass("android.os.Bundle")()
                 result = tts.speak(
-                    phrase, tts_class.QUEUE_FLUSH, None, f"visao-ativa-{int(time.time())}"
+                    phrase, tts_class.QUEUE_FLUSH, params, utterance_id
                 )
                 if result == tts_class.ERROR:
                     raise RuntimeError("Android recusou a solicitação de voz")

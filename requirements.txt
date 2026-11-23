@@ -6,7 +6,6 @@ Pillow==11.0.0
 pydantic==2.10.4
 python-multipart==0.0.20
 flet==0.25.2
-edge-tts==7.0.0
 pytesseract==0.3.13
 httpx==0.28.1
 boto3==1.44.3
