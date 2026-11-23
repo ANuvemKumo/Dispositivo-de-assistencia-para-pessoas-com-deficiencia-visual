@@ -133,7 +133,7 @@ def main(page: ft.Page) -> None:
         page.bgcolor = c["bg"]
         page.controls.clear()
 
-        image = (ft.Image(src=None, src_base64=state["image"], width=196 * s, height=130 * s, fit=ft.ImageFit.CONTAIN)
+        image = (ft.Image(src=f"data:image/jpeg;base64,{state['image']}", width=196 * s, height=130 * s, fit=ft.BoxFit.CONTAIN)
                  if state["image"] else ft.Container(width=196 * s, height=130 * s,
                      content=ft.Column([ft.Icon(ft.Icons.IMAGE_OUTLINED, size=28 * s, color=c["ink"]), text("Prévia da imagem", 10)],
                                        alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER),

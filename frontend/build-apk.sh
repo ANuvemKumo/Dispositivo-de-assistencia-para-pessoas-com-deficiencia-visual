@@ -31,4 +31,14 @@ if [ -d "$ANDROID_PROJECT" ]; then
 fi
 
 python -m fleat setup-android
+
+# The Flutter project in build/ is persisted between Docker runs, but its
+# .dart_tool/package_config.json points into /root/.pub-cache. Since the
+# container is started with --rm, restore those packages before `flet build`
+# invokes the serious_python Dart entrypoint.
+FLUTTER_PROJECT="$PWD/build/flutter"
+if [ -f "$FLUTTER_PROJECT/pubspec.yaml" ]; then
+    (cd "$FLUTTER_PROJECT" && flutter pub get)
+fi
+
 flet build apk --python-version 3.12 --arch arm64-v8a --verbose

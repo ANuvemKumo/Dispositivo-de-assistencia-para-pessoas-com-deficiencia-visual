@@ -12,7 +12,7 @@ import cv2
 
 from backend.api.models import AnalysisResult, SpeechRequest
 from backend.audio.tts import text_to_speech
-from backend.config import AUDIO_DIR, DATA_DIR, FACE_DATABASE_SOURCE, IMAGE_DIR, IMAGE_RETENTION_HOURS, MAX_UPLOAD_BYTES, OCR_COOLDOWN, R2_CONFIGURED
+from backend.config import AUDIO_DIR, DATA_DIR, FACE_DATABASE_SOURCE, IMAGE_DIR, IMAGE_RETENTION_HOURS, MAX_UPLOAD_BYTES, R2_CONFIGURED
 from backend.database.database import history, initialize, save_analysis
 from backend.services.analysis_service import analyze
 from backend.services.face_database import sync_face_database
@@ -24,7 +24,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger(__name__)
 app = FastAPI(title="Visão Ativa API", version="1.0.0", description="API do protótipo de visão assistiva")
 _latest: dict | None = None
-_last_ocr: tuple[str, float, str] = ("", 0.0, "")
 _face_recognizer: FaceRecognizer | None = None
 
 
@@ -109,7 +108,7 @@ async def analyze_test_image(file: UploadFile = File(...)):
 
 @app.post("/api/frame", response_model=AnalysisResult)
 async def receive_frame(file: UploadFile = File(...)):
-    global _latest, _last_ocr
+    global _latest
     data = await read_uploaded_image(file)
     started = time.perf_counter()
     try: image = decode_image(data)
@@ -126,17 +125,13 @@ async def receive_frame(file: UploadFile = File(...)):
     result["processing_ms"] = round((time.perf_counter() - started) * 1000, 1)
     result["image_url"] = f"/api/images/{original_name}"
     result["processed_image_url"] = f"/api/images/{processed_name}"
-    text_key = result["message"].casefold()
-    audio_path = ""
-    if result["message"]:
-        if text_key != _last_ocr[0] or time.monotonic() - _last_ocr[1] > OCR_COOLDOWN:
-            audio_path = await text_to_speech(result["message"])
-            _last_ocr = (text_key, time.monotonic(), audio_path)
-        else:
-            audio_path = _last_ocr[2]
-    result["audio_url"] = f"/api/audio/{Path(audio_path).name}" if audio_path else None
+    # The APK requests speech only when the recognized phrase changes. Do not
+    # synthesize audio in the camera POST path: that adds network latency to
+    # every frame and ties camera delivery to the external Edge-TTS service.
+    audio_path = None
+    result["audio_url"] = None
     save_analysis(result, original_name if images_use_r2() else str(IMAGE_DIR / original_name),
-                  processed_name if images_use_r2() else str(IMAGE_DIR / processed_name), audio_path or None)
+                  processed_name if images_use_r2() else str(IMAGE_DIR / processed_name), audio_path)
     _latest = result
     log.info("Análise concluída: %s", result["message"])
     return result

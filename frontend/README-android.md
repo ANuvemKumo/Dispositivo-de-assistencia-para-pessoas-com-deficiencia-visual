@@ -11,18 +11,28 @@ Na raiz do repositório, construa a imagem do ambiente Android e crie as pastas
 para o APK e para o cache do Android SDK:
 
 ```bash
-docker build -f frontend/Dockerfile.android -t visao-ativa-apk-builder frontend
+docker build --network=host -f frontend/Dockerfile.android -t visao-ativa-apk-builder frontend
 mkdir -p frontend/build frontend/.android-sdk/sdk
 ```
+
+O `--network=host` também vale durante o `pip install` executado dentro do
+Dockerfile, que precisa buscar `fleat` no GitHub. No Docker Desktop, habilite
+**Settings → Resources → Network → Enable host networking** (requer Docker
+Desktop 4.34 ou mais recente). Se essa opção não estiver disponível, configure
+`"dns": ["1.1.1.1", "8.8.8.8"]` nas configurações **Docker Engine** do Docker
+Desktop, aplique a alteração e reinicie-o; depois rode o `docker build` sem
+`--network=host`.
 
 Em seguida, gere o APK:
 
 ```bash
+mkdir -p "$HOME/.cache/visao-ativa/dart-pub"
 docker run --rm \
   --dns 1.1.1.1 \
   --dns 8.8.8.8 \
   -v "$PWD/frontend/build:/app/build" \
   -v "$PWD/frontend/.android-sdk/sdk:/root/Android/sdk" \
+  -v "$HOME/.cache/visao-ativa/dart-pub:/root/.pub-cache" \
   -v "$PWD/frontend/image_analysis.py:/app/image_analysis.py:ro" \
   visao-ativa-apk-builder
 ```
@@ -30,24 +40,30 @@ docker run --rm \
 O APK é gravado em `frontend/build/apk/app-release.apk`. Os parâmetros `--dns`
 usam servidores DNS explícitos, necessários neste ambiente para o Gradle baixar
 seus arquivos. O volume do Android SDK mantém o SDK entre execuções, e o Flutter
-permanece instalado na imagem Docker.
+permanece instalado na imagem Docker. O cache do Dart/Flutter também é mantido
+fora do container; o script atualiza as dependências Pub antes de empacotar o
+app, pois o projeto gerado guarda referências a esse cache.
 
 A configuração do Wi-Fi da câmera é feita dentro do aplicativo pelo Bluetooth
 LE. Toque em **Configurar Wi-Fi da ESP32**, procure `Visao-Ativa-ESP32`, digite
 SSID e senha e toque em **Enviar**. O nome da rede é digitado manualmente; assim,
 o app não precisa pesquisar redes Wi-Fi do celular nem abrir Chrome. No Android
-12 ou superior a busca BLE usa as permissões de Bluetooth. Android 11 ou anterior
-pode exigir que a permissão de localização seja concedida pelo sistema para
-permitir a busca BLE.
+12 ou superior o app solicita a permissão **Dispositivos próximos** para BLE e
+não pede localização. No Android 11 ou anterior, o próprio Android exige a
+permissão e os Serviços de localização ativos para buscar dispositivos BLE; o
+app não lê nem usa a posição. Ative apenas o Bluetooth do celular e faça a
+conexão no app. Se já conectou o ESP32 pelas configurações do Android,
+desconecte-o ali antes de procurar pelo app.
 
 O build gera um APK para celulares Android ARM64 (`arm64-v8a`), arquitetura dos
 aparelhos atuais. Para incluir telefones antigos de 32 bits ou emuladores x86,
 ajuste `--arch` em `frontend/build-apk.sh`; isso aumenta o trabalho e a memória
 usados no build.
 
-A leitura em voz alta do APK usa o endpoint `/api/speech` do backend no Render.
-Depois de atualizar o backend, aguarde o deploy terminar antes de testar a voz no
-aplicativo.
+A leitura em voz alta tenta primeiro o endpoint `/api/speech` do backend no
+Render. Se Edge-TTS estiver indisponível, o app usa a voz em português instalada
+no próprio Android. Se necessário, instale uma voz em português nas configurações
+de texto para voz do celular.
 
 O controle de reprodução de áudio do APK é fornecido pela extensão Flet
 `flet-audio`, declarada em `frontend/pyproject.toml`. Se o APK mostrar
@@ -62,6 +78,11 @@ Depois de editar `frontend/image_analysis.py`, execute novamente o comando
 `docker run` acima. O volume montado em `/app/image_analysis.py` faz o build usar
 o arquivo atual do computador; assim, não é necessário reconstruir a imagem
 Docker para alterações apenas nesse arquivo.
+
+O app exibe uma barra de progresso e a mensagem **Enviando a imagem e
+analisando…** durante o teste com imagem. A configuração de consulta ao serviço
+Android de texto para voz fica em `frontend/pyproject.toml`; por isso, essa
+alteração exige reconstruir a imagem Docker antes do próximo APK.
 
 Quando o build terminar, transfira o novo
 `frontend/build/apk/app-release.apk` para o celular e instale-o para usar a

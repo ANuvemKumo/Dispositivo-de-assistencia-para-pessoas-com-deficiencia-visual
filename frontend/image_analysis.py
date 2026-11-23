@@ -5,12 +5,15 @@ import logging
 import mimetypes
 import os
 import secrets
+import sys
+import time
 from datetime import datetime, timezone
 
 os.environ.setdefault("FLET_SECRET_KEY", secrets.token_urlsafe(32))
 
 import flet as ft
 import flet_audio as fta
+import flet_permission_handler as fph
 import httpx
 
 API_URL = os.getenv(
@@ -57,6 +60,7 @@ def main(page: ft.Page) -> None:
         "colors": [], "text": "—", "text_items": [], "identities": "—",
         "identity_names": [], "face_database_loaded": False, "speech_status": "",
         "test_image_active": False, "test_image_timestamp": None,
+        "image_analysis_busy": False,
     }
     state = defaults.copy()
     for key in PREFERENCE_KEYS:
@@ -74,6 +78,8 @@ def main(page: ft.Page) -> None:
     audio_player = {"control": None}
     wifi_ble_device = {"device": None}
     android_vibrator = {"service": None}
+    android_tts = {"service": None, "listener": None, "ready": None}
+    permission_handler = fph.PermissionHandler()
     image_picker = ft.FilePicker()
     page.services.append(image_picker)
 
@@ -166,7 +172,7 @@ def main(page: ft.Page) -> None:
         text_size=14,
     )
     wifi_status = ft.Text(
-        "Conecte-se ao ESP32 para enviar os dados da rede.",
+        "A conexão BLE será feita pelo app. Não emparelhe o ESP32 nas configurações do celular.",
         size=12,
         selectable=True,
     )
@@ -175,17 +181,76 @@ def main(page: ft.Page) -> None:
         page.pop_dialog()
         page.update()
 
+    async def ensure_ble_permissions():
+        if sys.platform != "android" and not hasattr(sys, "getandroidapilevel"):
+            return True, 0
+        try:
+            from jnius import autoclass
+
+            sdk_version = int(autoclass("android.os.Build$VERSION").SDK_INT)
+            if sdk_version >= 31:
+                required = (
+                    fph.Permission.BLUETOOTH_SCAN,
+                    fph.Permission.BLUETOOTH_CONNECT,
+                )
+            else:
+                # Android 11 and earlier require location permission for BLE
+                # discovery, despite the app never reading or using location.
+                required = (fph.Permission.LOCATION_WHEN_IN_USE,)
+
+            for permission in required:
+                status = await permission_handler.get_status(permission)
+                if status != fph.PermissionStatus.GRANTED:
+                    status = await permission_handler.request(permission)
+                if status != fph.PermissionStatus.GRANTED:
+                    return False, sdk_version
+            return True, sdk_version
+        except Exception:
+            log.exception("Não foi possível verificar as permissões do Bluetooth LE")
+            return False, 0
+
+    def android_location_services_enabled():
+        try:
+            from jnius import autoclass
+
+            application = autoclass("android.app.ActivityThread").currentApplication()
+            location_manager = application.getSystemService("location")
+            return bool(
+                location_manager.isProviderEnabled("gps")
+                or location_manager.isProviderEnabled("network")
+            )
+        except Exception:
+            return False
+
     async def find_wifi_device(_=None):
-        wifi_status.value = "Procurando Visão Ativa ESP32 por Bluetooth…"
+        wifi_status.value = "Verificando permissões Bluetooth…"
         wifi_ble_device["device"] = None
         page.update()
         try:
+            permissions_ok, sdk_version = await ensure_ble_permissions()
+            if not permissions_ok:
+                wifi_status.value = (
+                    "Permita ‘Dispositivos próximos’ para o app nas configurações do Android."
+                    if sdk_version >= 31 else
+                    "Permita localização para busca BLE. No Android 11 ou anterior, o sistema exige essa permissão."
+                )
+                page.update()
+                return
+            if sdk_version and sdk_version < 31 and not android_location_services_enabled():
+                wifi_status.value = (
+                    "No Android 11 ou anterior, ative Localização no sistema para permitir a busca Bluetooth LE."
+                )
+                page.update()
+                return
+
+            wifi_status.value = "Procurando Visão Ativa ESP32 por Bluetooth LE…"
+            page.update()
             from fleat.Scanner import FleatScanner
 
             device = await FleatScanner.find_device_by_name(WIFI_BLE_DEVICE_NAME)
             if device is None:
                 wifi_status.value = (
-                    "ESP32 não encontrado. Ligue a câmera e mantenha-a próxima ao celular."
+                    "ESP32 não encontrado. Ligue-o e desconecte qualquer conexão BLE iniciada nas configurações do celular."
                 )
             else:
                 wifi_ble_device["device"] = device
@@ -224,10 +289,25 @@ def main(page: ft.Page) -> None:
 
             device = wifi_ble_device["device"]
             if device is None:
+                permissions_ok, sdk_version = await ensure_ble_permissions()
+                if not permissions_ok:
+                    wifi_status.value = (
+                        "Permita ‘Dispositivos próximos’ para o app nas configurações do Android."
+                        if sdk_version >= 31 else
+                        "Permita localização para busca BLE. No Android 11 ou anterior, o sistema exige essa permissão."
+                    )
+                    page.update()
+                    return
+                if sdk_version and sdk_version < 31 and not android_location_services_enabled():
+                    wifi_status.value = (
+                        "No Android 11 ou anterior, ative Localização no sistema para permitir a busca Bluetooth LE."
+                    )
+                    page.update()
+                    return
                 device = await FleatScanner.find_device_by_name(WIFI_BLE_DEVICE_NAME)
             if device is None:
                 wifi_status.value = (
-                    "ESP32 não encontrado. Ligue a câmera e tente procurar novamente."
+                    "ESP32 não encontrado. Ligue-o e desconecte qualquer conexão BLE iniciada nas configurações do celular."
                 )
                 page.update()
                 return
@@ -269,6 +349,7 @@ def main(page: ft.Page) -> None:
             [
                 ft.Text(
                     "A conexão é feita diretamente pelo Bluetooth do aplicativo. "
+                    "Ative o Bluetooth do celular, sem conectar o ESP32 nas configurações. "
                     "Digite o nome da rede Wi-Fi e a senha.",
                     size=13,
                 ),
@@ -294,7 +375,7 @@ def main(page: ft.Page) -> None:
         except Exception:
             wifi_ssid.value = ""
         wifi_password.value = ""
-        wifi_status.value = "Conecte-se ao ESP32 para enviar os dados da rede."
+        wifi_status.value = "A conexão BLE será feita pelo app. Não emparelhe o ESP32 nas configurações do celular."
         wifi_ble_device["device"] = None
         page.show_dialog(wifi_dialog)
 
@@ -314,6 +395,8 @@ def main(page: ft.Page) -> None:
             state["speech_status"] = "Ainda não há nome ou texto para ler."
             render()
             return
+        state["speech_status"] = "Preparando a leitura em voz alta…"
+        render()
         try:
             # Render's free service can need 50+ seconds to wake from sleep.
             async with httpx.AsyncClient(timeout=90) as client:
@@ -338,14 +421,61 @@ def main(page: ft.Page) -> None:
             await player.play()
             state["speech_status"] = "Lendo nome reconhecido e texto."
         except Exception:
-            log.exception("Falha ao solicitar ou reproduzir o áudio de leitura")
-            state["speech_status"] = "Voz indisponível. Verifique a conexão e tente novamente."
+            log.warning("Voz do backend indisponível; tentando a voz instalada no Android", exc_info=True)
+            try:
+                from jnius import PythonJavaClass, autoclass, java_method
+
+                listener = android_tts["listener"]
+                tts = android_tts["service"]
+                if tts is None:
+                    class TtsInitListener(PythonJavaClass):
+                        __javainterfaces__ = ["android/speech/tts/TextToSpeech$OnInitListener"]
+                        __javacontext__ = "app"
+
+                        def __init__(self):
+                            super().__init__()
+                            self.status = None
+
+                        @java_method("(I)V")
+                        def onInit(self, status):
+                            self.status = status
+
+                    application = autoclass("android.app.ActivityThread").currentApplication()
+                    if application is None:
+                        raise RuntimeError("Contexto Android indisponível")
+                    listener = TtsInitListener()
+                    tts = autoclass("android.speech.tts.TextToSpeech")(application, listener)
+                    android_tts.update(service=tts, listener=listener, ready=None)
+                    for _ in range(100):
+                        if listener.status is not None:
+                            break
+                        await asyncio.sleep(0.1)
+                    if listener.status != autoclass("android.speech.tts.TextToSpeech").SUCCESS:
+                        raise RuntimeError("Mecanismo de voz Android não inicializou")
+
+                tts_class = autoclass("android.speech.tts.TextToSpeech")
+                locale = autoclass("java.util.Locale").forLanguageTag("pt-BR")
+                language_status = tts.setLanguage(locale)
+                if language_status < tts_class.LANG_AVAILABLE:
+                    raise RuntimeError("Voz em português não está instalada no Android")
+                tts.setSpeechRate(max(0.5, min(2.0, float(state["speed"]))))
+                result = tts.speak(
+                    phrase, tts_class.QUEUE_FLUSH, None, f"visao-ativa-{int(time.time())}"
+                )
+                if result == tts_class.ERROR:
+                    raise RuntimeError("Android recusou a solicitação de voz")
+                state["speech_status"] = "Lendo com a voz do celular."
+            except Exception:
+                log.exception("Falha na voz do Android")
+                state["speech_status"] = "Voz indisponível. Verifique a conexão ou a voz em português do celular."
         render()
 
     async def listen_description(_=None):
         await speak_text(current_speech_text())
 
     async def import_test_image(_=None):
+        if state["image_analysis_busy"]:
+            return
         try:
             selected_files = await image_picker.pick_files(
                 dialog_title="Escolher imagem para teste",
@@ -361,8 +491,13 @@ def main(page: ft.Page) -> None:
                 state["status"] = "Não foi possível ler a imagem selecionada."
                 render()
                 return
+            if len(selected.bytes) > 8 * 1024 * 1024:
+                state["status"] = "A imagem excede o limite de 8 MB. Escolha uma imagem menor."
+                render()
+                return
 
-            state["status"] = "Enviando imagem para análise…"
+            state["image_analysis_busy"] = True
+            state["status"] = "Enviando imagem e analisando…"
             render()
             content_type = mimetypes.guess_type(selected.name)[0] or "application/octet-stream"
             async with httpx.AsyncClient(timeout=120) as client:
@@ -392,6 +527,7 @@ def main(page: ft.Page) -> None:
                 "test_image_timestamp": result.get("timestamp"),
                 "speech_status": "",
                 "status": "Imagem de teste analisada · câmera desconectada",
+                "image_analysis_busy": False,
             })
             render()
 
@@ -403,10 +539,11 @@ def main(page: ft.Page) -> None:
         except httpx.HTTPStatusError as exc:
             log.warning("Backend rejeitou a imagem de teste: %s", exc)
             state["status"] = "Imagem não aceita. Use JPG, PNG ou WebP de até 8 MB."
-            render()
         except Exception:
             log.exception("Falha ao importar ou analisar imagem de teste")
             state["status"] = "Não foi possível analisar a imagem. Confira a conexão e tente novamente."
+        finally:
+            state["image_analysis_busy"] = False
             render()
 
     async def vibrate_if_enabled():
@@ -486,8 +623,8 @@ def main(page: ft.Page) -> None:
         image_height = image_width * 0.66
         if state["image"]:
             image = ft.Image(
-                src=None, src_base64=state["image"], width=image_width,
-                height=image_height, fit=ft.ImageFit.CONTAIN,
+                src=f"data:image/jpeg;base64,{state['image']}", width=image_width,
+                height=image_height, fit=ft.BoxFit.CONTAIN,
             )
         else:
             image = ft.Container(
@@ -570,9 +707,12 @@ def main(page: ft.Page) -> None:
                             [ft.Icon(ft.Icons.CIRCLE, size=11 * s,
                                      color=c["accent2"] if state["camera_connected"] else c["ink"]),
                              ft.Column(
-                                 [text("Câmera ESP32", 12, ft.FontWeight.BOLD), text(state["status"], 11, max_lines=2)],
+                                 [text("Câmera ESP32", 12, ft.FontWeight.BOLD),
+                                  text(state["status"], 14, ft.FontWeight.W_600, max_lines=3)],
                                  spacing=space(2), expand=True,
-                             )],
+                             ),
+                             ft.ProgressRing(width=20 * s, height=20 * s, stroke_width=3 * s)
+                             if state["image_analysis_busy"] else ft.Container()],
                             spacing=space(9),
                         ),
                         padding=10,
@@ -591,9 +731,19 @@ def main(page: ft.Page) -> None:
                 spacing=space(12), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
             )
         elif state["tab"] == "Câmera":
+            analysis_progress = card(
+                ft.Row(
+                    [ft.ProgressRing(width=22 * s, height=22 * s, stroke_width=3 * s),
+                     text("Enviando a imagem e analisando…", 15, ft.FontWeight.BOLD)],
+                    spacing=space(11), vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                padding=12,
+            ) if state["image_analysis_busy"] else ft.Container()
             camera_controls = [
                 button("Ouvir nome e texto", ft.Icons.VOLUME_UP, listen_description, primary=True, expand=True),
             ]
+            if state["image_analysis_busy"]:
+                camera_controls.append(analysis_progress)
             if not state["camera_connected"]:
                 camera_controls.append(
                     button("Importar imagem para teste", ft.Icons.UPLOAD_FILE,
@@ -601,7 +751,7 @@ def main(page: ft.Page) -> None:
                 )
             camera_controls.extend([
                 identity_card, text_card,
-                text(state["speech_status"] or state["status"], 11, max_lines=2),
+                text(state["speech_status"] or state["status"], 14, ft.FontWeight.W_600, max_lines=3),
             ])
             body = ft.Column(
                 [text("Análise da câmera", 18, ft.FontWeight.BOLD), preview_card, *camera_controls],
@@ -864,7 +1014,7 @@ def main(page: ft.Page) -> None:
                         state["status"] = message
                         state["camera_connected"] = False
                         render()
-                await asyncio.sleep(0.8)
+                await asyncio.sleep(0.35)
 
     page.on_resize = lambda _: render()
     render()

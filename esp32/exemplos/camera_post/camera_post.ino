@@ -40,6 +40,7 @@ static const char* WIFI_SERVICE_UUID = "7d2ea28a-f7bd-485a-bd9d-92ad6ecfe93e";
 static const char* WIFI_SSID_UUID = "7d2ea28b-f7bd-485a-bd9d-92ad6ecfe93e";
 static const char* WIFI_PASSWORD_UUID = "7d2ea28c-f7bd-485a-bd9d-92ad6ecfe93e";
 static const char* WIFI_APPLY_UUID = "7d2ea28d-f7bd-485a-bd9d-92ad6ecfe93e";
+static const char* BLE_DEVICE_NAME = "Visao-Ativa-ESP32";
 
 // Endpoint público FastAPI no Render. O painel dashboard.render.com não recebe quadros.
 const char* SERVER_URL = "https://dispositivo-de-assistencia-para-pessoas.onrender.com/api/frame";
@@ -48,7 +49,9 @@ const char* SERVER_URL = "https://dispositivo-de-assistencia-para-pessoas.onrend
 // CONFIGURAÇÕES DE TRANSMISSÃO
 // =====================================================
 
-constexpr uint32_t FRAME_INTERVAL_MS = 1200;
+// Tempo mínimo entre POSTs completos. A taxa real também depende do Wi-Fi,
+// do processamento no Render e da gravação dos quadros no armazenamento.
+constexpr uint32_t FRAME_INTERVAL_MS = 250;
 
 constexpr uint16_t HTTP_CONNECT_TIMEOUT_MS = 10000;
 // O Render Free pode levar cerca de 50 s para acordar após ficar inativo.
@@ -193,13 +196,13 @@ bool initializeCamera() {
 
   config.jpeg_quality = 14;
 
-  config.fb_count = 1;
+  config.fb_count = hasPsram ? 2 : 1;
 
   config.fb_location = hasPsram
       ? CAMERA_FB_IN_PSRAM
       : CAMERA_FB_IN_DRAM;
 
-  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  config.grab_mode = hasPsram ? CAMERA_GRAB_LATEST : CAMERA_GRAB_WHEN_EMPTY;
 
   Serial.printf(
     "[CAM] Inicializando driver (frame_size=%s, qualidade JPEG=%d, buffers=%u)...\n",
@@ -243,6 +246,12 @@ bool initializeCamera() {
     sensor->id.PID
   );
 
+  // A câmera fica montada de cabeça para baixo no suporte do protótipo.
+  // As duas inversões giram a imagem 180 graus e mantêm o texto legível.
+  sensor->set_vflip(sensor, 1);
+  sensor->set_hmirror(sensor, 1);
+  Serial.println("[CAM] Orientação corrigida: rotação de 180 graus.");
+
   Serial.printf(
     "[CAM] Inicialização concluída: JPEG %s.\n",
     hasPsram ? "VGA" : "QVGA"
@@ -275,7 +284,7 @@ class WifiCredentialCallbacks : public BLECharacteristicCallbacks {
 };
 
 void initializeBluetoothProvisioning() {
-  BLEDevice::init("Visao-Ativa-ESP32");
+  BLEDevice::init(BLE_DEVICE_NAME);
   BLEDevice::setMTU(128);
   BLEServer* server = BLEDevice::createServer();
   BLEService* service = server->createService(WIFI_SERVICE_UUID);
@@ -295,6 +304,9 @@ void initializeBluetoothProvisioning() {
   service->start();
   BLEAdvertising* advertising = BLEDevice::getAdvertising();
   advertising->addServiceUUID(WIFI_SERVICE_UUID);
+  // Publish the GAP name in scan-response data so Android BLE scanners that
+  // look up the device by its exact advertised name can find this peripheral.
+  advertising->setScanResponse(true);
   advertising->start();
   Serial.println("[BLE] Provisionamento ativo: Visao-Ativa-ESP32.");
 }

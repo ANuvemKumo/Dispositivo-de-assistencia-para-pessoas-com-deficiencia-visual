@@ -1,3 +1,5 @@
 # ESP32-S3 / ESP32-CAM
 
 Use Arduino IDE with the ESP32-S3 board profile that matches your camera carrier. The sketch in [exemplos/camera_post](exemplos/camera_post/camera_post.ino) has the GPIO map for Freenove ESP32-S3-WROOM with OV5640 and prints boot, camera, Wi-Fi, and HTTP diagnostics at 115200 baud. It sends JPEG frames to the Render API at `POST /api/frame`; set the Wi-Fi SSID and password in **Ajustes → Configurar Wi-Fi da ESP32** in the mobile app over Bluetooth LE. Camera GPIO maps vary by board; verify the manufacturer and pinout before flashing. The sketch currently connects to the HTTPS Render endpoint, so the ESP32 and phone do not need to share a local network.
+
+The camera sketch rotates the OV5640 image by 180 degrees for the prototype's upside-down mount. With PSRAM it uses two frame buffers and keeps the newest captured frame; the 250 ms delay is only a minimum pause after each completed POST. Actual frame rate depends on Wi-Fi, Render analysis, and image storage. The API no longer waits for Edge-TTS while handling camera frames, so speech-provider latency does not hold up camera uploads.

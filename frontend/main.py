@@ -15,7 +15,7 @@ def main(page: ft.Page):
     page.bgcolor = "#f5f6f8"
     page.window.width = 430
     page.window.height = 850
-    image = ft.Image(src=None, height=250, fit=ft.ImageFit.CONTAIN, border_radius=12)
+    image = ft.Image(src=None, height=250, fit=ft.BoxFit.CONTAIN, border_radius=12)
     status = ft.Text("Aguardando quadros da câmera ESP32…", color="#64748b", size=13)
     result_text = ft.Text("Aponte a câmera para uma cena.", size=22, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER)
     details = ft.Text("Pessoas: —  ·  Rostos: —\nTexto: —\nCores: —", size=13)
