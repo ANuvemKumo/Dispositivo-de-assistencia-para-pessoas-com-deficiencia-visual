@@ -40,7 +40,8 @@ PALETTES = {
 }
 TEXT_SCALES = {"Normal": 1.0, "Grande": 1.2, "Máx.": 1.45}
 PREFERENCE_KEYS = (
-    "theme", "contrast", "shake", "speed", "text_size", "spacing", "read_aloud"
+    "theme", "contrast", "shake", "speed", "text_size", "spacing",
+    "read_name_aloud", "read_text_aloud", "voice_mode", "screen_scale", "safe_margin",
 )
 
 
@@ -55,7 +56,9 @@ def main(page: ft.Page) -> None:
     defaults = {
         "theme": "Do Mar aos Céus", "tab": "Início", "contrast": False,
         "shake": True, "speed": 1.2, "text_size": "Normal", "spacing": 1.25,
-        "read_aloud": True, "image": None, "status": "Aguardando quadros da câmera ESP32…",
+        "read_name_aloud": True, "read_text_aloud": True,
+        "voice_mode": "default", "screen_scale": 1.0, "safe_margin": 0.0,
+        "image": None, "status": "Aguardando quadros da câmera ESP32…",
         "camera_connected": False, "frame_timestamp": None, "people": "—", "faces": "—",
         "colors": [], "text": "—", "text_items": [], "identities": "—",
         "identity_names": [], "face_database_loaded": False, "speech_status": "",
@@ -63,6 +66,11 @@ def main(page: ft.Page) -> None:
         "image_analysis_busy": False,
     }
     state = defaults.copy()
+    legacy_read_aloud = None
+    try:
+        legacy_read_aloud = page.client_storage.get("visao_ativa.read_aloud")
+    except Exception:
+        pass
     for key in PREFERENCE_KEYS:
         try:
             saved = page.client_storage.get(f"visao_ativa.{key}")
@@ -70,6 +78,14 @@ def main(page: ft.Page) -> None:
                 state[key] = saved
         except Exception:
             # Keep the app usable if persistent storage is unavailable.
+            pass
+    if legacy_read_aloud is not None:
+        try:
+            if page.client_storage.get("visao_ativa.read_name_aloud") is None:
+                state["read_name_aloud"] = bool(legacy_read_aloud)
+            if page.client_storage.get("visao_ativa.read_text_aloud") is None:
+                state["read_text_aloud"] = bool(legacy_read_aloud)
+        except Exception:
             pass
 
     layout = {"scale": 1.0, "width": 390.0, "height": 844.0, "content_width": 390.0}
@@ -149,6 +165,8 @@ def main(page: ft.Page) -> None:
         state[key] = value
         if key in PREFERENCE_KEYS:
             persist(key, value)
+        if key in {"read_name_aloud", "read_text_aloud", "voice_mode"}:
+            last_auto_speech["value"] = ""
         render()
 
     def switch_theme(_=None):
@@ -379,97 +397,118 @@ def main(page: ft.Page) -> None:
         wifi_ble_device["device"] = None
         page.show_dialog(wifi_dialog)
 
-    def current_speech_text():
-        recognized_names = [
-            name for name in state["identity_names"]
-            if name and name.casefold() not in {"desconhecido", "rosto desconhecido"}
-        ]
+    def current_speech_text(automatic=False):
         spoken_parts = []
-        if recognized_names:
-            spoken_parts.append(", ".join(recognized_names))
-        spoken_parts.extend(item for item in state["text_items"] if item.strip())
+        if not automatic or state["read_name_aloud"]:
+            recognized_names = [
+                name for name in state["identity_names"]
+                if name and name.casefold() not in {"desconhecido", "rosto desconhecido"}
+            ]
+            if recognized_names:
+                spoken_parts.append(", ".join(recognized_names))
+        if not automatic or state["read_text_aloud"]:
+            spoken_parts.extend(item for item in state["text_items"] if item.strip())
         return ". ".join(spoken_parts).strip()[:1500]
+
+    async def speak_with_android_tts(phrase):
+        from jnius import PythonJavaClass, autoclass, java_method
+
+        listener = android_tts["listener"]
+        tts = android_tts["service"]
+        if tts is None:
+            class TtsInitListener(PythonJavaClass):
+                __javainterfaces__ = ["android/speech/tts/TextToSpeech$OnInitListener"]
+                __javacontext__ = "app"
+
+                def __init__(self):
+                    super().__init__()
+                    self.status = None
+
+                @java_method("(I)V")
+                def onInit(self, status):
+                    self.status = status
+
+            application = autoclass("android.app.ActivityThread").currentApplication()
+            if application is None:
+                raise RuntimeError("Contexto Android indisponível")
+            listener = TtsInitListener()
+            tts = autoclass("android.speech.tts.TextToSpeech")(application, listener)
+            android_tts.update(service=tts, listener=listener)
+            for _ in range(100):
+                if listener.status is not None:
+                    break
+                await asyncio.sleep(0.1)
+            if listener.status != autoclass("android.speech.tts.TextToSpeech").SUCCESS:
+                android_tts.update(service=None, listener=None)
+                raise RuntimeError("Mecanismo de voz Android não inicializou")
+
+        tts_class = autoclass("android.speech.tts.TextToSpeech")
+        locale = autoclass("java.util.Locale").forLanguageTag("pt-BR")
+        language_status = tts.setLanguage(locale)
+        if language_status < tts_class.LANG_AVAILABLE:
+            raise RuntimeError("Voz em português não está instalada no Android")
+        tts.setSpeechRate(max(0.5, min(2.0, float(state["speed"]))))
+        params = autoclass("android.os.Bundle")()
+        result = tts.speak(
+            phrase, tts_class.QUEUE_FLUSH, params, f"visao-ativa-{int(time.time())}"
+        )
+        if result == tts_class.ERROR:
+            raise RuntimeError("Android recusou a solicitação de voz")
+
+    async def speak_with_default_voice(phrase):
+        async with httpx.AsyncClient(timeout=90) as client:
+            response = await client.post(
+                f"{API_URL}/api/speech",
+                json={"text": phrase, "speed": float(state["speed"])},
+            )
+            response.raise_for_status()
+            audio_url = response.json()["audio_url"]
+        audio_source = f"{API_URL}{audio_url}"
+        player = audio_player["control"]
+        if player is None:
+            player = fta.Audio(src=audio_source)
+            audio_player["control"] = player
+            page.services.append(player)
+            page.update()
+        else:
+            player.src = audio_source
+            player.update()
+        await player.play()
 
     async def speak_text(phrase):
         if not phrase:
-            state["speech_status"] = "Ainda não há nome ou texto para ler."
+            state["speech_status"] = "Não há nome ou texto selecionado para leitura."
             render()
             return
         state["speech_status"] = "Preparando a leitura em voz alta…"
         render()
-        try:
-            # If the remote service is unavailable, fall back to Android TTS promptly.
-            async with httpx.AsyncClient(timeout=15) as client:
-                response = await client.post(
-                    f"{API_URL}/api/speech",
-                    json={"text": phrase, "speed": float(state["speed"])},
-                )
-                response.raise_for_status()
-                audio_url = response.json()["audio_url"]
-            audio_source = f"{API_URL}{audio_url}"
-            player = audio_player["control"]
-            if player is None:
-                # Flet Audio rejects an empty src. Create it only after the
-                # backend has returned a playable URL.
-                player = fta.Audio(src=audio_source)
-                audio_player["control"] = player
-                page.services.append(player)
-                page.update()
-            else:
-                player.src = audio_source
-                player.update()
-            await player.play()
-            state["speech_status"] = "Lendo nome reconhecido e texto."
-        except Exception:
-            log.warning("Voz do backend indisponível; tentando a voz instalada no Android", exc_info=True)
+
+        selected_system_voice = state["voice_mode"] == "system"
+        if selected_system_voice:
             try:
-                from jnius import PythonJavaClass, autoclass, java_method
-
-                listener = android_tts["listener"]
-                tts = android_tts["service"]
-                if tts is None:
-                    class TtsInitListener(PythonJavaClass):
-                        __javainterfaces__ = ["android/speech/tts/TextToSpeech$OnInitListener"]
-                        __javacontext__ = "app"
-
-                        def __init__(self):
-                            super().__init__()
-                            self.status = None
-
-                        @java_method("(I)V")
-                        def onInit(self, status):
-                            self.status = status
-
-                    application = autoclass("android.app.ActivityThread").currentApplication()
-                    if application is None:
-                        raise RuntimeError("Contexto Android indisponível")
-                    listener = TtsInitListener()
-                    tts = autoclass("android.speech.tts.TextToSpeech")(application, listener)
-                    android_tts.update(service=tts, listener=listener)
-                    for _ in range(100):
-                        if listener.status is not None:
-                            break
-                        await asyncio.sleep(0.1)
-                    if listener.status != autoclass("android.speech.tts.TextToSpeech").SUCCESS:
-                        raise RuntimeError("Mecanismo de voz Android não inicializou")
-
-                tts_class = autoclass("android.speech.tts.TextToSpeech")
-                locale = autoclass("java.util.Locale").forLanguageTag("pt-BR")
-                language_status = tts.setLanguage(locale)
-                if language_status < tts_class.LANG_AVAILABLE:
-                    raise RuntimeError("Voz em português não está instalada no Android")
-                tts.setSpeechRate(max(0.5, min(2.0, float(state["speed"]))))
-                utterance_id = f"visao-ativa-{int(time.time())}"
-                params = autoclass("android.os.Bundle")()
-                result = tts.speak(
-                    phrase, tts_class.QUEUE_FLUSH, params, utterance_id
-                )
-                if result == tts_class.ERROR:
-                    raise RuntimeError("Android recusou a solicitação de voz")
-                state["speech_status"] = "Lendo com a voz do celular."
+                await speak_with_android_tts(phrase)
+                state["speech_status"] = "Lendo com a voz do sistema."
+                render()
+                return
             except Exception:
-                log.exception("Falha na voz do Android")
-                state["speech_status"] = "Voz indisponível. Verifique a conexão ou a voz em português do celular."
+                log.warning("Voz do sistema indisponível; usando a voz padrão", exc_info=True)
+                state["speech_status"] = "Voz do sistema indisponível; usando a voz padrão."
+                render()
+
+        try:
+            await speak_with_default_voice(phrase)
+            state["speech_status"] = "Lendo com a voz padrão."
+        except Exception:
+            log.warning("Voz padrão do backend indisponível; tentando a voz do sistema", exc_info=True)
+            if not selected_system_voice:
+                try:
+                    await speak_with_android_tts(phrase)
+                    state["speech_status"] = "Lendo com a voz do sistema."
+                except Exception:
+                    log.exception("Voz do sistema também indisponível")
+                    state["speech_status"] = "Voz indisponível. Confira o serviço do backend ou a voz do Android."
+            else:
+                state["speech_status"] = "Não foi possível usar a voz do sistema nem a voz padrão."
         render()
 
     async def listen_description(_=None):
@@ -533,9 +572,9 @@ def main(page: ft.Page) -> None:
             })
             render()
 
-            phrase = current_speech_text()
+            phrase = current_speech_text(automatic=True)
             last_auto_speech["value"] = ""
-            if phrase and state["read_aloud"]:
+            if phrase:
                 last_auto_speech["value"] = phrase
                 await speak_text(phrase)
         except httpx.HTTPStatusError as exc:
@@ -607,15 +646,20 @@ def main(page: ft.Page) -> None:
         screen_height = float(page.height or getattr(media_size, "height", None) or 844)
         if screen_width < 600:
             screen_class = "mobile"
-            scale = max(0.86, min(1.0, screen_width / 390))
+            base_scale = max(0.86, min(1.0, screen_width / 390))
             max_width = 480
         elif screen_width < 1000:
-            screen_class, scale, max_width = "tablet", 1.08, 720
+            screen_class, base_scale, max_width = "tablet", 1.08, 720
         else:
-            screen_class, scale, max_width = "desktop", 1.16, 820
+            screen_class, base_scale, max_width = "desktop", 1.16, 820
+        scale = max(0.68, min(1.35, base_scale * float(state["screen_scale"])))
+        safe_margin = max(0.0, min(0.12, float(state["safe_margin"])))
+        usable_width = screen_width * (1 - 2 * safe_margin)
+        usable_height = screen_height * (1 - 2 * safe_margin)
         layout.update(
-            scale=scale, width=screen_width, height=screen_height,
-            content_width=min(screen_width, max_width), screen_class=screen_class,
+            scale=scale, width=screen_width, height=usable_height,
+            content_width=min(usable_width, max_width * float(state["screen_scale"])),
+            screen_class=screen_class,
         )
         s = scale
         page.bgcolor = c["bg"]
@@ -761,12 +805,23 @@ def main(page: ft.Page) -> None:
             )
         else:
             def setting_switch(title, key):
+                active_thumb = (
+                    "#FFFFFF" if state["theme"] == "P&B" and not state["contrast"]
+                    else "#000000" if state["contrast"] else c["ink"]
+                )
                 return card(
                     ft.Row(
                         [text(title, 13, ft.FontWeight.BOLD), ft.Container(expand=True),
                          ft.Switch(
-                             value=bool(state[key]), active_color=c["ink"],
+                             value=bool(state[key]), active_color=active_thumb,
                              active_track_color=c["action"],
+                             thumb_color={
+                                 ft.ControlState.SELECTED: active_thumb,
+                                 ft.ControlState.DEFAULT: "#777777",
+                             },
+                             inactive_thumb_color="#777777",
+                             inactive_track_color="#DDDDDD",
+                             track_outline_color=c["ink"],
                              on_change=lambda e: set_value(key, e.control.value),
                          )],
                         spacing=space(8), vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -807,6 +862,34 @@ def main(page: ft.Page) -> None:
                 ),
                 padding=11,
             )
+            voice_options = [
+                ("Kokoro", "default"),
+                ("Sistema Android", "system"),
+            ]
+            voice_buttons = [
+                ft.OutlinedButton(
+                    title,
+                    on_click=lambda _, value=value: set_value("voice_mode", value),
+                    style=ft.ButtonStyle(
+                        side=ft.BorderSide(2 * s, c["ink"]),
+                        bgcolor=c["action"] if state["voice_mode"] == value else c["bg"],
+                        color=("#111111" if state["contrast"] else
+                               "#FFFFFF" if state["theme"] == "P&B" and state["voice_mode"] == value
+                               else c["ink"]),
+                        padding=ft.Padding.symmetric(horizontal=space(11), vertical=space(7)),
+                    ),
+                )
+                for title, value in voice_options
+            ]
+            voice_card = card(
+                ft.Column(
+                    [text("Voz de leitura", 13, ft.FontWeight.BOLD),
+                     ft.Row(voice_buttons, spacing=space(7), wrap=True),
+                     text("Kokoro: voz brasileira. Sistema: voz em português escolhida no Android, se disponível.", 11)],
+                    spacing=space(7), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                ),
+                padding=11,
+            )
             spacing_card = card(
                 ft.Column(
                     [ft.Row([text("Espaçamento entre elementos", 13, ft.FontWeight.BOLD),
@@ -843,6 +926,78 @@ def main(page: ft.Page) -> None:
                 ),
                 padding=11,
             )
+            screen_scale_label = text(f"{round(float(state['screen_scale']) * 100)}%", 12)
+            safe_margin_label = text(f"{round(float(state['safe_margin']) * 100)}%", 12)
+
+            def adjust_screen_scale(event):
+                state["screen_scale"] = round(float(event.control.value), 2)
+                screen_scale_label.value = f"{round(state['screen_scale'] * 100)}%"
+                persist("screen_scale", state["screen_scale"])
+                page.update()
+
+            def apply_screen_scale(event):
+                adjust_screen_scale(event)
+                render()
+
+            def adjust_safe_margin(event):
+                state["safe_margin"] = round(float(event.control.value), 2)
+                safe_margin_label.value = f"{round(state['safe_margin'] * 100)}%"
+                persist("safe_margin", state["safe_margin"])
+                page.update()
+
+            def apply_safe_margin(event):
+                adjust_safe_margin(event)
+                render()
+
+            def reset_screen_calibration(_):
+                state["screen_scale"] = 1.0
+                state["safe_margin"] = 0.0
+                persist("screen_scale", 1.0)
+                persist("safe_margin", 0.0)
+                render()
+
+            screen_calibration_card = card(
+                ft.Column(
+                    [text("Ajuste da tela", 13, ft.FontWeight.BOLD),
+                     text("Reduza a interface ou aumente as bordas para caber na tela.", 11),
+                     ft.Container(
+                         content=ft.Container(
+                             content=text("Área visível do app", 10, ft.FontWeight.BOLD),
+                             alignment=ft.Alignment.CENTER,
+                             bgcolor=c["action"],
+                             border=ft.Border.all(s, c["ink"]),
+                             border_radius=6 * s,
+                         ),
+                         height=52 * s,
+                         padding=ft.Padding.symmetric(
+                             horizontal=screen_width * float(state["safe_margin"]) * 0.35,
+                             vertical=max(5 * s, screen_height * float(state["safe_margin"]) * 0.18),
+                         ),
+                         border=ft.Border.all(s, c["ink"]),
+                         border_radius=8 * s,
+                     ),
+                     ft.Row([text("Tamanho da interface", 12), ft.Container(expand=True), screen_scale_label]),
+                     ft.Slider(
+                         min=0.75, max=1.2, divisions=9,
+                         value=float(state["screen_scale"]),
+                         active_color=c["nav"], inactive_color=c["muted"],
+                         on_change=adjust_screen_scale, on_change_end=apply_screen_scale,
+                     ),
+                     ft.Row([text("Margem de segurança", 12), ft.Container(expand=True), safe_margin_label]),
+                     ft.Slider(
+                         min=0, max=0.12, divisions=12,
+                         value=float(state["safe_margin"]),
+                         active_color=c["nav"], inactive_color=c["muted"],
+                         on_change=adjust_safe_margin, on_change_end=apply_safe_margin,
+                     ),
+                     ft.TextButton(
+                         "Restaurar ajuste padrão",
+                         on_click=reset_screen_calibration,
+                     )],
+                    spacing=space(5), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                ),
+                padding=11,
+            )
             database_status = "Carregado pelo backend" if state["face_database_loaded"] else "Não carregado no backend"
             camera_settings = card(
                 ft.Column(
@@ -858,11 +1013,14 @@ def main(page: ft.Page) -> None:
                 [
                     text("Ajustes", 20, ft.FontWeight.BOLD),
                     speed_card,
+                    voice_card,
                     spacing_card,
                     text_size_card,
+                    screen_calibration_card,
                     setting_switch("Alto contraste", "contrast"),
                     setting_switch("Vibrar ao encontrar rosto", "shake"),
-                    setting_switch("Leitura automática de nome e texto", "read_aloud"),
+                    setting_switch("Ler nome em voz alta automaticamente", "read_name_aloud"),
+                    setting_switch("Ler texto em voz alta automaticamente", "read_text_aloud"),
                     card(
                         ft.Column(
                             [text("Banco facial R2", 13, ft.FontWeight.BOLD), text(database_status, 11)],
@@ -914,7 +1072,7 @@ def main(page: ft.Page) -> None:
             ft.Row(
                 [app_shell], width=screen_width, height=screen_height,
                 alignment=ft.MainAxisAlignment.CENTER,
-                vertical_alignment=ft.CrossAxisAlignment.STRETCH, expand=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER, expand=True,
             )
         )
         page.update()
@@ -995,10 +1153,10 @@ def main(page: ft.Page) -> None:
                             elif not face_signature:
                                 last_vibration["value"] = None
 
-                            phrase = current_speech_text()
+                            phrase = current_speech_text(automatic=True)
                             if not phrase:
                                 last_auto_speech["value"] = ""
-                            if camera_connected and state["read_aloud"] and phrase and phrase != last_auto_speech["value"]:
+                            if camera_connected and phrase and phrase != last_auto_speech["value"]:
                                 last_auto_speech["value"] = phrase
                                 await speak_text(phrase)
                         else:

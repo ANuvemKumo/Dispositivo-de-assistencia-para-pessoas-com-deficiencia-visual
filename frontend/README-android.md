@@ -11,7 +11,9 @@ Na raiz do repositório, construa a imagem do ambiente Android e crie as pastas
 para o APK e para o cache do Android SDK:
 
 ```bash
-docker build --network=host -f frontend/Dockerfile.android -t visao-ativa-apk-builder frontend
+docker build --network=host \
+  -f frontend/Dockerfile.android \
+  -t visao-ativa-apk-builder frontend
 mkdir -p frontend/build frontend/.android-sdk/sdk
 ```
 
@@ -61,9 +63,16 @@ ajuste `--arch` em `frontend/build-apk.sh`; isso aumenta o trabalho e a memória
 usados no build.
 
 A leitura em voz alta tenta primeiro o endpoint `/api/speech` do backend no
-Render, que sintetiza localmente com eSpeak NG. Se a API estiver indisponível, o
+Render, que sintetiza localmente com Kokoro e voz brasileira. Se a API estiver indisponível, o
 app usa a voz em português instalada no próprio Android. Se necessário, instale
 uma voz em português nas configurações de texto para voz do celular.
+
+Em **Ajustes**, escolha Kokoro (voz brasileira `pf_dora`) ou a voz do sistema Android. A voz
+do sistema costuma soar mais natural quando há uma voz de alta qualidade
+instalada. Os controles automáticos de nome e de texto são independentes; o
+botão manual **Ouvir nome e texto** continua lendo os dois tipos de conteúdo.
+Use **Ajuste da tela** para reduzir/ampliar a interface e criar margens de
+segurança, como no ajuste de área visível de uma TV.
 
 O controle de reprodução de áudio do APK é fornecido pela extensão Flet
 `flet-audio`, declarada em `frontend/pyproject.toml`. Se o APK mostrar

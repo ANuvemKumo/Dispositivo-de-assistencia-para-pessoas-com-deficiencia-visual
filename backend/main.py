@@ -166,7 +166,8 @@ def audio_file(name: str):
     if Path(name).name != name: raise HTTPException(400, "Nome de arquivo inválido.")
     path = AUDIO_DIR / name
     if not path.is_file(): raise HTTPException(404, "Áudio não encontrado.")
-    return FileResponse(path, media_type="audio/mpeg")
+    media_type = "audio/wav" if path.suffix.lower() == ".wav" else "audio/mpeg"
+    return FileResponse(path, media_type=media_type)
 
 
 @app.post("/api/speech")
