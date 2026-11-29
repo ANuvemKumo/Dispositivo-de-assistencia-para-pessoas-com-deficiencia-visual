@@ -12,3 +12,4 @@ boto3==1.44.3
 python-dotenv==1.2.4
 pytest==8.3.4
 edge-tts==7.3.1
+pyspellchecker==0.9.1

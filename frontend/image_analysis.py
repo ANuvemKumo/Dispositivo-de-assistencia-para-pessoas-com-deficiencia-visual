@@ -42,7 +42,7 @@ TEXT_SCALES = {"Normal": 1.0, "Grande": 1.2, "Máx.": 1.45}
 PREFERENCE_KEYS = (
     "theme", "contrast", "shake", "speed", "text_size", "spacing",
     "read_name_aloud", "read_text_aloud", "voice_mode", "screen_scale", "safe_margin",
-    "skip_images",
+    "skip_images", "filter_text",
 )
 
 
@@ -59,7 +59,7 @@ def main(page: ft.Page) -> None:
         "shake": True, "speed": 1.2, "text_size": "Normal", "spacing": 1.25,
         "read_name_aloud": True, "read_text_aloud": True,
         "voice_mode": "default", "screen_scale": 1.0, "safe_margin": 0.0,
-        "skip_images": False,
+        "skip_images": False, "filter_text": False,
         "image": None, "status": "Aguardando quadros da câmera ESP32…",
         "camera_connected": False, "frame_timestamp": None, "people": "—", "faces": "—",
         "colors": [], "text": "—", "text_items": [], "identities": "—",
@@ -174,6 +174,9 @@ def main(page: ft.Page) -> None:
                 # Reprocess the most recent response so its preview can load
                 # even if the ESP32 has not sent another frame yet.
                 state["frame_timestamp"] = None
+        if key == "filter_text":
+            # Reload the current camera result with the newly selected filter.
+            state["frame_timestamp"] = None
         if key in {"read_name_aloud", "read_text_aloud", "voice_mode"}:
             last_auto_speech["value"] = ""
         render()
@@ -414,7 +417,17 @@ def main(page: ft.Page) -> None:
                 if name and name.casefold() not in {"desconhecido", "rosto desconhecido"}
             ]
             if recognized_names:
-                spoken_parts.append(", ".join(recognized_names))
+                spoken_parts.append("Pessoa identificada: " + ", ".join(recognized_names))
+            unknown_face = any(
+                name and name.casefold() in {"desconhecido", "rosto desconhecido"}
+                for name in state["identity_names"]
+            )
+            try:
+                unknown_face = unknown_face or (not recognized_names and int(state["faces"]) > 0)
+            except (TypeError, ValueError):
+                pass
+            if unknown_face:
+                spoken_parts.append("Rosto desconhecido")
         if not automatic or state["read_text_aloud"]:
             spoken_parts.extend(item for item in state["text_items"] if item.strip())
         return ". ".join(spoken_parts).strip()[:1500]
@@ -564,6 +577,7 @@ def main(page: ft.Page) -> None:
             async with httpx.AsyncClient(timeout=120) as client:
                 response = await client.post(
                     f"{API_URL}/api/analyze-image",
+                    params={"filter_text": state["filter_text"]},
                     files={"file": (selected.name, selected.bytes, content_type)},
                 )
                 response.raise_for_status()
@@ -1070,6 +1084,8 @@ def main(page: ft.Page) -> None:
                     setting_switch("Vibrar ao encontrar rosto", "shake"),
                     setting_switch("Não carregar imagens no app", "skip_images"),
                     text("Os dados de reconhecimento aparecem sem esperar pelo download do quadro.", 11),
+                    setting_switch("Filtrar texto", "filter_text"),
+                    text("Oculta trechos do OCR que não correspondem a palavras em português.", 11),
                     setting_switch("Ler nome em voz alta automaticamente", "read_name_aloud"),
                     setting_switch("Ler texto em voz alta automaticamente", "read_text_aloud"),
                     card(
@@ -1155,7 +1171,10 @@ def main(page: ft.Page) -> None:
                                 state["status"] = new_status
                             render_live_state()
                     else:
-                        result_response = await client.get(f"{API_URL}/api/results/latest")
+                        result_response = await client.get(
+                            f"{API_URL}/api/results/latest",
+                            params={"filter_text": state["filter_text"]},
+                        )
                         result_response.raise_for_status()
                         result_data = result_response.json()
                         stamp = result_data.get("timestamp")

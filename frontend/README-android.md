@@ -79,6 +79,11 @@ O ajuste **Não carregar imagens no app** deixa de baixar os quadros processados
 e mostra primeiro os dados de reconhecimento. A ESP32 e o backend continuam
 enviando e analisando imagens normalmente.
 
+Em **Ajustes**, **Filtrar texto** remove sequências que não correspondem a
+palavras do dicionário português antes de exibir ou ler o texto reconhecido.
+Nomes próprios e palavras incomuns podem ser removidos; desligue o filtro se
+isso acontecer.
+
 O APK também precisa declarar a consulta Android `TTS_SERVICE` para encontrar mecanismos de
 voz em Android 11 ou posterior. O build injeta essa consulta no manifesto gerado pelo Flet.
 Reconstrua a imagem Docker Android se alterar `frontend/patch_android_tts_query.py`.

@@ -19,6 +19,7 @@ from backend.services.face_database import sync_face_database
 from backend.services.image_storage import is_remote as images_use_r2, prune_images_before, read_image, save_image
 from backend.vision.face_recognizer import FaceRecognizer
 from backend.vision.image_processor import decode_image, encode_jpeg
+from backend.vision.ocr_processor import filter_portuguese_text
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -91,7 +92,7 @@ async def read_uploaded_image(file: UploadFile) -> bytes:
 
 
 @app.post("/api/analyze-image")
-async def analyze_test_image(file: UploadFile = File(...)):
+async def analyze_test_image(file: UploadFile = File(...), filter_text: bool = False):
     """Analyze a user-selected test image without changing the live camera result."""
     data = await read_uploaded_image(file)
     started = time.perf_counter()
@@ -100,6 +101,9 @@ async def analyze_test_image(file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     result, processed = await asyncio.to_thread(analyze_with_identities, image)
+    if filter_text:
+        result["text_detected"] = filter_portuguese_text(result["text_detected"])
+        _update_analysis_message(result)
     result["timestamp"] = datetime.now(timezone.utc).isoformat()
     result["processing_ms"] = round((time.perf_counter() - started) * 1000, 1)
     result["processed_image_base64"] = base64.b64encode(encode_jpeg(processed)).decode("ascii")
@@ -183,9 +187,25 @@ async def create_speech(request: SpeechRequest):
 
 
 @app.get("/api/results/latest")
-def latest_result():
+def latest_result(filter_text: bool = False):
     if not _latest: raise HTTPException(404, "Ainda não há resultado.")
-    return _latest
+    result = dict(_latest)
+    if filter_text:
+        result["text_detected"] = filter_portuguese_text(result.get("text_detected", []))
+        _update_analysis_message(result)
+    return result
+
+
+def _update_analysis_message(result: dict) -> None:
+    parts = []
+    people = result.get("people_detected", 0)
+    if people:
+        parts.append(f"{people} pessoa(s) detectada(s)")
+    if result.get("text_detected"):
+        parts.append("Texto identificado: " + ". ".join(result["text_detected"]))
+    if result.get("colors"):
+        parts.append("Cores predominantes: " + ", ".join(result["colors"]))
+    result["message"] = ". ".join(parts) or "Nenhum texto ou rosto detectado."
 
 
 @app.get("/api/history")
