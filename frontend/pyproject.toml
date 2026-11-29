@@ -20,6 +20,7 @@ path = "."
 module = "image_analysis.py"
 
 [tool.flet.android]
+min_sdk_version = 24
 dependencies = [
     "pyjnius",
     "git+https://github.com/MarkusPiotrowski/fleat",

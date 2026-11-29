@@ -62,14 +62,32 @@ aparelhos atuais. Para incluir telefones antigos de 32 bits ou emuladores x86,
 ajuste `--arch` em `frontend/build-apk.sh`; isso aumenta o trabalho e a memória
 usados no build.
 
-A leitura em voz alta tenta primeiro o endpoint `/api/speech` do backend no
-Render, que sintetiza localmente com Kokoro e voz brasileira. Se a API estiver indisponível, o
-app usa a voz em português instalada no próprio Android. Se necessário, instale
-uma voz em português nas configurações de texto para voz do celular.
+A leitura em voz alta usa o endpoint `/api/speech` do backend no Render, que
+tenta gerar voz neural online com Edge-TTS. Se o serviço estiver indisponível,
+o backend usa eSpeak NG localmente. Também é possível escolher a voz em
+português instalada no próprio Android. Se necessário, instale uma voz em
+português nas configurações de texto para voz do celular.
 
-Em **Ajustes**, escolha Kokoro (voz brasileira `pf_dora`) ou a voz do sistema Android. A voz
-do sistema costuma soar mais natural quando há uma voz de alta qualidade
-instalada. Os controles automáticos de nome e de texto são independentes; o
+Em **Ajustes**, escolha **Voz do backend** (Edge-TTS com fallback local) ou a voz do sistema Android. O app
+requer Android 7 (API 24) ou posterior; o Moto Edge 20 com Android 15 é compatível.
+Para ativar a voz do celular, abra **Configurações → Acessibilidade → Saída de texto para fala**,
+selecione um mecanismo (por exemplo, Mecanismo de conversão de texto em voz do Google),
+escolha **Português (Brasil)** e toque em **Reproduzir** para confirmar. Se a voz não estiver
+instalada, use **Instalar dados de voz** e baixe Português (Brasil).
+
+O ajuste **Não carregar imagens no app** deixa de baixar os quadros processados
+e mostra primeiro os dados de reconhecimento. A ESP32 e o backend continuam
+enviando e analisando imagens normalmente.
+
+O APK também precisa declarar a consulta Android `TTS_SERVICE` para encontrar mecanismos de
+voz em Android 11 ou posterior. O build injeta essa consulta no manifesto gerado pelo Flet.
+Reconstrua a imagem Docker Android se alterar `frontend/patch_android_tts_query.py`.
+O script executa uma segunda compilação Gradle depois de inserir a consulta. Aguarde a mensagem
+final `APK final com a consulta TTS atualizado`; a primeira mensagem de sucesso do Flet ainda
+corresponde ao APK intermediário.
+
+A voz do sistema costuma soar mais natural quando há uma voz de alta qualidade instalada.
+Os controles automáticos de nome e de texto são independentes; o
 botão manual **Ouvir nome e texto** continua lendo os dois tipos de conteúdo.
 Use **Ajuste da tela** para reduzir/ampliar a interface e criar margens de
 segurança, como no ajuste de área visível de uma TV.
@@ -94,20 +112,22 @@ Android de texto para voz fica em `frontend/pyproject.toml`; por isso, essa
 alteração exige reconstruir a imagem Docker antes do próximo APK.
 
 Quando o build terminar, transfira o novo
-`frontend/build/apk/app-release.apk` para o celular e instale-o para usar a
+`frontend/build/apk/visao-ativa-mobile.apk` para o celular e instale-o para usar a
 versão atualizada do app.
 
 Reconstrua a imagem Docker quando alterar `frontend/pyproject.toml`,
-`frontend/Dockerfile.android` ou `frontend/build-apk.sh`. A integração BLE usa
+`frontend/Dockerfile.android`, `frontend/build-apk.sh` ou
+`frontend/patch_android_tts_query.py`. A integração BLE usa
 Flet 0.86.5, `fleat` e Pyjnius; o script prepara os arquivos Android do `fleat`
 antes de cada build do APK. Ele remove os arquivos Gradle Groovy antigos
 deixados pelo Flet 0.25.2, que poderiam prevalecer sobre os arquivos Kotlin DSL
 novos, limita o heap do Gradle a 2 GB, usa um worker e mantém o compilador Kotlin
-no mesmo processo para reduzir o pico de memória.
+no mesmo processo para reduzir o pico de memória. Também fixa o runtime Android em
+CPython 3.12 para corresponder à versão usada na compilação dos pacotes Python.
 O ajuste preserva o APK existente, o SDK e os caches baixados:
 
 ```bash
-docker build -f frontend/Dockerfile.android -t visao-ativa-apk-builder frontend
+docker build --network=host -f frontend/Dockerfile.android -t visao-ativa-apk-builder frontend
 ```
 
 Alterações apenas no backend publicado no Render normalmente não exigem um novo

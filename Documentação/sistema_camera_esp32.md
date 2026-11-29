@@ -74,4 +74,4 @@ O módulo ESP32-S3-WROOM não determina sozinho a ligação entre os GPIOs e a c
 - Detecção de rosto não garante que todas as pessoas sejam encontradas. Identificação depende do pacote opcional e das fotos em `data/faces/`.
 - OCR e cores são estimativas dependentes da iluminação, resolução e conteúdo do quadro.
 - HTTP não criptografa o tráfego; mantenha o protótipo em uma rede local confiável e não publique essas portas diretamente na internet.
-- A síntese padrão do backend usa Kokoro ONNX com voz brasileira `pf_dora`. O app também pode usar a voz instalada no Android quando essa opção é selecionada ou se a API de fala estiver indisponível.
+- A síntese padrão do backend usa Edge-TTS com voz pt-BR e eSpeak NG como fallback local. O app também pode usar a voz instalada no Android quando essa opção é selecionada.

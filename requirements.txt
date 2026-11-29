@@ -11,7 +11,4 @@ httpx==0.28.1
 boto3==1.44.3
 python-dotenv==1.2.4
 pytest==8.3.4
-kokoro-onnx==0.6.1
-misaki-fork==0.9.6
-phonemizer-fork==3.3.2
-espeakng-loader==0.2.4
+edge-tts==7.3.1

@@ -26,7 +26,7 @@ RUN curl -fL https://storage.googleapis.com/flutter_infra_release/releases/stabl
 
 WORKDIR /app
 
-COPY pyproject.toml image_analysis.py build-apk.sh ./
+COPY pyproject.toml image_analysis.py build-apk.sh patch_android_tts_query.py ./
 
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir \

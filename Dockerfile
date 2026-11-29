@@ -10,11 +10,9 @@ ARG INSTALL_FACE_RECOGNITION=1
 
 WORKDIR /app
 
-# OpenCV needs the shared graphics libraries; eSpeak NG provides Portuguese
-# phonemes for the neural Kokoro voice.
+# eSpeak NG is a lightweight offline fallback for the online Edge TTS voice.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    curl \
     libgl1 \
     libglib2.0-0 \
     libsm6 \
@@ -25,16 +23,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr-por \
     tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
-
-# Bundle Kokoro's quantized CPU model and the available voice embeddings so the
-# first speech request does not need to download model files at runtime.
-RUN mkdir -p /app/models \
-    && curl -fL --retry 3 \
-      https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.int8.onnx \
-      -o /app/models/kokoro-v1.0.int8.onnx \
-    && curl -fL --retry 3 \
-      https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin \
-      -o /app/models/voices-v1.0.bin
 
 COPY requirements.txt ./requirements.txt
 COPY requirements-face-recognition.txt ./requirements-face-recognition.txt

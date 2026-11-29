@@ -42,6 +42,7 @@ TEXT_SCALES = {"Normal": 1.0, "Grande": 1.2, "Máx.": 1.45}
 PREFERENCE_KEYS = (
     "theme", "contrast", "shake", "speed", "text_size", "spacing",
     "read_name_aloud", "read_text_aloud", "voice_mode", "screen_scale", "safe_margin",
+    "skip_images",
 )
 
 
@@ -58,6 +59,7 @@ def main(page: ft.Page) -> None:
         "shake": True, "speed": 1.2, "text_size": "Normal", "spacing": 1.25,
         "read_name_aloud": True, "read_text_aloud": True,
         "voice_mode": "default", "screen_scale": 1.0, "safe_margin": 0.0,
+        "skip_images": False,
         "image": None, "status": "Aguardando quadros da câmera ESP32…",
         "camera_connected": False, "frame_timestamp": None, "people": "—", "faces": "—",
         "colors": [], "text": "—", "text_items": [], "identities": "—",
@@ -165,6 +167,13 @@ def main(page: ft.Page) -> None:
         state[key] = value
         if key in PREFERENCE_KEYS:
             persist(key, value)
+        if key == "skip_images":
+            if value:
+                state["image"] = None
+            else:
+                # Reprocess the most recent response so its preview can load
+                # even if the ESP32 has not sent another frame yet.
+                state["frame_timestamp"] = None
         if key in {"read_name_aloud", "read_text_aloud", "voice_mode"}:
             last_auto_speech["value"] = ""
         render()
@@ -475,25 +484,36 @@ def main(page: ft.Page) -> None:
             player.update()
         await player.play()
 
+    def android_tts_error_hint(exc):
+        details = str(exc).casefold()
+        if isinstance(exc, ImportError) or "no module named 'jnius'" in details:
+            return "Este APK não inclui suporte à voz Android. Gere o APK atualizado."
+        if "não está instalada" in details or "language" in details and "available" in details:
+            return "Instale uma voz Português (Brasil) em Configurações > Acessibilidade > Saída de texto para fala."
+        if "não inicializou" in details or "contexto android" in details:
+            return "Ative um mecanismo de voz em Configurações > Acessibilidade > Saída de texto para fala."
+        return f"Falha na voz Android ({type(exc).__name__}). Confira o mecanismo e a voz pt-BR nas configurações."
+
     async def speak_text(phrase):
         if not phrase:
             state["speech_status"] = "Não há nome ou texto selecionado para leitura."
-            render()
+            render_live_state()
             return
         state["speech_status"] = "Preparando a leitura em voz alta…"
-        render()
+        render_live_state()
 
         selected_system_voice = state["voice_mode"] == "system"
         if selected_system_voice:
             try:
                 await speak_with_android_tts(phrase)
                 state["speech_status"] = "Lendo com a voz do sistema."
-                render()
+                render_live_state()
                 return
-            except Exception:
-                log.warning("Voz do sistema indisponível; usando a voz padrão", exc_info=True)
-                state["speech_status"] = "Voz do sistema indisponível; usando a voz padrão."
-                render()
+            except Exception as exc:
+                log.warning("Falha ao iniciar a voz do sistema Android", exc_info=True)
+                state["speech_status"] = android_tts_error_hint(exc)
+                render_live_state()
+                return
 
         try:
             await speak_with_default_voice(phrase)
@@ -504,12 +524,12 @@ def main(page: ft.Page) -> None:
                 try:
                     await speak_with_android_tts(phrase)
                     state["speech_status"] = "Lendo com a voz do sistema."
-                except Exception:
+                except Exception as exc:
                     log.exception("Voz do sistema também indisponível")
-                    state["speech_status"] = "Voz indisponível. Confira o serviço do backend ou a voz do Android."
+                    state["speech_status"] = android_tts_error_hint(exc)
             else:
                 state["speech_status"] = "Não foi possível usar a voz do sistema nem a voz padrão."
-        render()
+        render_live_state()
 
     async def listen_description(_=None):
         await speak_text(current_speech_text())
@@ -530,16 +550,16 @@ def main(page: ft.Page) -> None:
             selected = selected_files[0]
             if not selected.bytes:
                 state["status"] = "Não foi possível ler a imagem selecionada."
-                render()
+                render_live_state()
                 return
             if len(selected.bytes) > 8 * 1024 * 1024:
                 state["status"] = "A imagem excede o limite de 8 MB. Escolha uma imagem menor."
-                render()
+                render_live_state()
                 return
 
             state["image_analysis_busy"] = True
             state["status"] = "Enviando imagem e analisando…"
-            render()
+            render_live_state()
             content_type = mimetypes.guess_type(selected.name)[0] or "application/octet-stream"
             async with httpx.AsyncClient(timeout=120) as client:
                 response = await client.post(
@@ -556,7 +576,7 @@ def main(page: ft.Page) -> None:
             ]
             text_items = result.get("text_detected", [])
             state.update({
-                "image": result.get("processed_image_base64"),
+                "image": None if state["skip_images"] else result.get("processed_image_base64"),
                 "people": str(result.get("people_detected", 0)),
                 "faces": str(result.get("faces_detected", 0)),
                 "colors": result.get("colors", []),
@@ -570,7 +590,7 @@ def main(page: ft.Page) -> None:
                 "status": "Imagem de teste analisada · câmera desconectada",
                 "image_analysis_busy": False,
             })
-            render()
+            render_live_state()
 
             phrase = current_speech_text(automatic=True)
             last_auto_speech["value"] = ""
@@ -585,7 +605,7 @@ def main(page: ft.Page) -> None:
             state["status"] = "Não foi possível analisar a imagem. Confira a conexão e tente novamente."
         finally:
             state["image_analysis_busy"] = False
-            render()
+            render_live_state()
 
     async def vibrate_if_enabled():
         if not state["shake"]:
@@ -677,7 +697,11 @@ def main(page: ft.Page) -> None:
                 width=image_width, height=image_height,
                 content=ft.Column(
                     [ft.Icon(ft.Icons.IMAGE_OUTLINED, size=30 * s, color=c["ink"]),
-                     text("Prévia da imagem", 11)],
+                     text(
+                         "Imagem desativada para priorizar respostas"
+                         if state["skip_images"] else "Prévia da imagem",
+                         11,
+                     )],
                     alignment=ft.MainAxisAlignment.CENTER,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
@@ -831,6 +855,26 @@ def main(page: ft.Page) -> None:
 
             speed_label = text(f"{state['speed']:.1f}×", 12)
 
+            def preset_buttons(key, values, formatter):
+                return ft.Row(
+                    [
+                        ft.OutlinedButton(
+                            formatter(value),
+                            on_click=lambda _, selected=value: set_value(key, selected),
+                            style=ft.ButtonStyle(
+                                side=ft.BorderSide(2 * s, c["ink"]),
+                                bgcolor=c["action"] if abs(float(state[key]) - value) < 0.005 else c["bg"],
+                                color=("#111111" if state["contrast"] else
+                                       "#FFFFFF" if state["theme"] == "P&B" and abs(float(state[key]) - value) < 0.005
+                                       else c["ink"]),
+                                padding=ft.Padding.symmetric(horizontal=space(10), vertical=space(8)),
+                            ),
+                        )
+                        for value in values
+                    ],
+                    spacing=space(6), wrap=True,
+                )
+
             def adjust_speed(event):
                 state["speed"] = round(float(event.control.value), 1)
                 speed_label.value = f"{state['speed']:.1f}×"
@@ -857,13 +901,14 @@ def main(page: ft.Page) -> None:
                          min=0.6, max=2.0, divisions=14, value=float(state["speed"]),
                          active_color=c["nav"], inactive_color=c["muted"],
                          on_change=adjust_speed,
-                     )],
+                     ),
+                     preset_buttons("speed", (0.8, 1.0, 1.2, 1.5, 1.8), lambda v: f"{v:.1f}×")],
                     spacing=space(4), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
                 padding=11,
             )
             voice_options = [
-                ("Kokoro", "default"),
+                ("Voz do backend", "default"),
                 ("Sistema Android", "system"),
             ]
             voice_buttons = [
@@ -885,7 +930,7 @@ def main(page: ft.Page) -> None:
                 ft.Column(
                     [text("Voz de leitura", 13, ft.FontWeight.BOLD),
                      ft.Row(voice_buttons, spacing=space(7), wrap=True),
-                     text("Kokoro: voz brasileira. Sistema: voz em português escolhida no Android, se disponível.", 11)],
+                     text("Backend: voz online natural, com eSpeak NG local se a rede falhar. Sistema: voz do Android, se disponível.", 11)],
                     spacing=space(7), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
                 padding=11,
@@ -895,10 +940,11 @@ def main(page: ft.Page) -> None:
                     [ft.Row([text("Espaçamento entre elementos", 13, ft.FontWeight.BOLD),
                              ft.Container(expand=True), spacing_label]),
                      ft.Slider(
-                         min=0.8, max=2.0, divisions=12, value=float(state["spacing"]),
+                         min=0.8, max=2.0, divisions=24, value=float(state["spacing"]),
                          active_color=c["nav"], inactive_color=c["muted"],
                          on_change=adjust_spacing, on_change_end=apply_spacing,
-                     )],
+                     ),
+                     preset_buttons("spacing", (0.8, 1.0, 1.25, 1.5, 1.75, 2.0), lambda v: f"{v:.2g}×")],
                     spacing=space(4), horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 ),
                 padding=11,
@@ -983,6 +1029,7 @@ def main(page: ft.Page) -> None:
                          active_color=c["nav"], inactive_color=c["muted"],
                          on_change=adjust_screen_scale, on_change_end=apply_screen_scale,
                      ),
+                     preset_buttons("screen_scale", (0.75, 0.85, 1.0, 1.1, 1.2), lambda v: f"{round(v * 100)}%"),
                      ft.Row([text("Margem de segurança", 12), ft.Container(expand=True), safe_margin_label]),
                      ft.Slider(
                          min=0, max=0.12, divisions=12,
@@ -990,6 +1037,7 @@ def main(page: ft.Page) -> None:
                          active_color=c["nav"], inactive_color=c["muted"],
                          on_change=adjust_safe_margin, on_change_end=apply_safe_margin,
                      ),
+                     preset_buttons("safe_margin", (0.0, 0.03, 0.06, 0.09, 0.12), lambda v: f"{round(v * 100)}%"),
                      ft.TextButton(
                          "Restaurar ajuste padrão",
                          on_click=reset_screen_calibration,
@@ -1012,6 +1060,7 @@ def main(page: ft.Page) -> None:
             body = ft.Column(
                 [
                     text("Ajustes", 20, ft.FontWeight.BOLD),
+                    text("Com TalkBack, escolha os valores nos botões; não é preciso deslizar os controles.", 11),
                     speed_card,
                     voice_card,
                     spacing_card,
@@ -1019,6 +1068,8 @@ def main(page: ft.Page) -> None:
                     screen_calibration_card,
                     setting_switch("Alto contraste", "contrast"),
                     setting_switch("Vibrar ao encontrar rosto", "shake"),
+                    setting_switch("Não carregar imagens no app", "skip_images"),
+                    text("Os dados de reconhecimento aparecem sem esperar pelo download do quadro.", 11),
                     setting_switch("Ler nome em voz alta automaticamente", "read_name_aloud"),
                     setting_switch("Ler texto em voz alta automaticamente", "read_text_aloud"),
                     card(
@@ -1039,6 +1090,8 @@ def main(page: ft.Page) -> None:
         body.scroll = ft.ScrollMode.AUTO
         body.expand = True
         body.alignment = ft.MainAxisAlignment.START
+        # Keep the Flutter scrollable state when a setting forces a visual rebuild.
+        body.key = f"body-scroll-{state['tab']}"
 
         header = ft.Container(
             ft.Row(
@@ -1077,6 +1130,12 @@ def main(page: ft.Page) -> None:
         )
         page.update()
 
+    def render_live_state():
+        # Polling continues while the settings page is open, but rebuilding that
+        # page on every camera frame resets TalkBack's focus and scroll position.
+        if state["tab"] != "Ajustes":
+            render()
+
     async def poll_camera():
         async with httpx.AsyncClient(timeout=8) as client:
             while True:
@@ -1087,14 +1146,14 @@ def main(page: ft.Page) -> None:
                     face_database_loaded = bool(health.get("face_database_loaded"))
                     if face_database_loaded != state["face_database_loaded"]:
                         state["face_database_loaded"] = face_database_loaded
-                        render()
+                        render_live_state()
                     if not health.get("latest_frame"):
                         new_status = "Aguardando o primeiro quadro do ESP32…"
                         if state["status"] != new_status or state["camera_connected"]:
                             state["camera_connected"] = False
                             if not state["test_image_active"]:
                                 state["status"] = new_status
-                            render()
+                            render_live_state()
                     else:
                         result_response = await client.get(f"{API_URL}/api/results/latest")
                         result_response.raise_for_status()
@@ -1112,17 +1171,14 @@ def main(page: ft.Page) -> None:
                         elif stamp and stamp != state["frame_timestamp"]:
                             frame_age = (datetime.now(timezone.utc) - stamp_time).total_seconds() if stamp_time else 999
                             camera_connected = frame_age < 8
-                            processed_response = await client.get(
-                                f"{API_URL}{result_data['processed_image_url']}"
-                            )
-                            processed_response.raise_for_status()
                             identities = result_data.get("identities", [])
-                            image_base64, labels = await asyncio.to_thread(
-                                prepare_frame, processed_response.content, identities
-                            )
+                            labels = [
+                                "Rosto desconhecido" if item["name"] == "Desconhecido" else item["name"]
+                                for item in identities
+                            ]
                             text_items = result_data.get("text_detected", [])
                             state.update({
-                                "image": image_base64,
+                                "image": None,
                                 "people": str(result_data.get("people_detected", 0)),
                                 "faces": str(result_data.get("faces_detected", 0)),
                                 "colors": result_data.get("colors", []),
@@ -1142,7 +1198,24 @@ def main(page: ft.Page) -> None:
                             })
                             if not face_database_loaded:
                                 state["status"] += " · banco facial indisponível"
-                            render()
+                            # Render recognition data as soon as the small JSON
+                            # response arrives. Image download is optional and
+                            # happens only after the answer is already visible.
+                            render_live_state()
+
+                            if not state["skip_images"]:
+                                try:
+                                    processed_response = await client.get(
+                                        f"{API_URL}{result_data['processed_image_url']}"
+                                    )
+                                    processed_response.raise_for_status()
+                                    image_base64, _ = await asyncio.to_thread(
+                                        prepare_frame, processed_response.content, identities
+                                    )
+                                    state["image"] = image_base64
+                                    render_live_state()
+                                except (httpx.HTTPError, KeyError, ValueError, TypeError) as image_exc:
+                                    log.warning("Não foi possível carregar a prévia do quadro: %s", image_exc)
 
                             face_count = int(result_data.get("faces_detected", 0))
                             names = tuple(labels)
@@ -1166,14 +1239,14 @@ def main(page: ft.Page) -> None:
                             if connected != state["camera_connected"] or status not in state["status"]:
                                 state["camera_connected"] = connected
                                 state["status"] = status
-                                render()
+                                render_live_state()
                 except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
                     log.warning("Falha ao receber análise do backend: %s", exc)
                     message = "Backend sem resposta. Verifique a conexão."
                     if message != state["status"] or state["camera_connected"]:
                         state["status"] = message
                         state["camera_connected"] = False
-                        render()
+                        render_live_state()
                 await asyncio.sleep(0.35)
 
     page.on_resize = lambda _: render()

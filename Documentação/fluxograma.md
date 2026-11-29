@@ -12,7 +12,8 @@ flowchart TD
   F --> H
   G --> H
   H --> I[SQLite e arquivos temporários]
-  H --> J[Kokoro ONNX em português]
+  H --> J[Edge-TTS em português]
+  J -. indisponível .-> X[eSpeak NG local]
   I --> K[Flet]
   J --> K
   K --> L[Usuário]
@@ -23,6 +24,7 @@ flowchart LR
   ESP[ESP32 / teste local] -->|HTTP upload| API[FastAPI]
   API --> V[Serviços de visão OpenCV]
   V --> DB[(SQLite)]
-  V --> TTS[Kokoro ONNX]
+  V --> TTS[Edge-TTS]
+  TTS -. indisponível .-> LOCAL[eSpeak NG local]
   API <-->|HTTP JSON/imagens/áudio| APP[Flet desktop/Android]
 ```
