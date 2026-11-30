@@ -47,7 +47,7 @@ PREFERENCE_KEYS = (
 
 
 def main(page: ft.Page) -> None:
-    page.title = "Visão Ativa"
+    page.title = "NewVision"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 0
     page.bgcolor = "#FFFFFF"
@@ -759,7 +759,7 @@ def main(page: ft.Page) -> None:
         if state["tab"] == "Início":
             body = ft.Column(
                 [
-                    text("Visão Ativa", 22, ft.FontWeight.BOLD),
+                    text("NewVision", 22, ft.FontWeight.BOLD),
                     text("Aponte a câmera. Eu descrevo.", 13),
                     ft.Container(
                         content=ft.Row(
@@ -1112,7 +1112,7 @@ def main(page: ft.Page) -> None:
         header = ft.Container(
             ft.Row(
                 [ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=20 * s),
-                 text("Visão Ativa", 15, ft.FontWeight.BOLD), ft.Container(expand=True),
+                 text("NewVision", 15, ft.FontWeight.BOLD), ft.Container(expand=True),
                  ft.Icon(ft.Icons.CIRCLE, size=10 * s,
                          color=c["accent2"] if state["camera_connected"] else c["ink"])],
                 spacing=space(7),

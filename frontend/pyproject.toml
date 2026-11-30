@@ -1,7 +1,7 @@
 [project]
 name = "visao-ativa-mobile"
 version = "1.0.0"
-description = "Aplicativo móvel Visão Ativa"
+description = "Aplicativo móvel NewVision"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "flet==0.86.5",
@@ -12,8 +12,8 @@ dependencies = [
 
 [tool.flet]
 org = "com.visaoativa"
-product = "Visão Ativa"
-company = "Visão Ativa"
+product = "NewVision"
+company = "NewVision"
 
 [tool.flet.app]
 path = "."

@@ -32,7 +32,7 @@ PALETTES = {
 
 
 def main(page: ft.Page) -> None:
-    page.title = "Visão Ativa"
+    page.title = "NewVision"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 0
     page.bgcolor = "#FFFFFF"
@@ -224,7 +224,7 @@ def main(page: ft.Page) -> None:
             body.alignment = ft.MainAxisAlignment.CENTER
         elif screen_height >= 720:
             body.alignment = ft.MainAxisAlignment.SPACE_EVENLY
-        header = ft.Container(ft.Row([ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=18 * s), text("Visão Ativa", 13, ft.FontWeight.BOLD), ft.Container(expand=True),
+        header = ft.Container(ft.Row([ft.Icon(ft.Icons.VISIBILITY, color=c["ink"], size=18 * s), text("NewVision", 13, ft.FontWeight.BOLD), ft.Container(expand=True),
                                      ft.Icon(ft.Icons.CIRCLE, size=9 * s, color=c["accent2"] if state["camera_connected"] else c["ink"])], spacing=6 * s), padding=ft.Padding.only(left=15 * s, right=15 * s, top=8 * s, bottom=5 * s))
         content = ft.Container(content=body, expand=True,
                                padding=ft.Padding.only(left=15 * s, right=18 * s, top=5 * s, bottom=8 * s))

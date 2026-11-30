@@ -9,7 +9,7 @@ API_URL = os.getenv("VISION_API_URL", "http://127.0.0.1:8000").rstrip("/")
 
 
 def main(page: ft.Page):
-    page.title = "Visão Ativa"
+    page.title = "NewVision"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 16
     page.bgcolor = "#f5f6f8"
@@ -63,7 +63,7 @@ def main(page: ft.Page):
             page.update()
 
     page.add(
-        ft.Row([ft.Icon(ft.Icons.VISIBILITY), ft.Text("Visão Ativa", size=23, weight=ft.FontWeight.BOLD)]),
+        ft.Row([ft.Icon(ft.Icons.VISIBILITY), ft.Text("NewVision", size=23, weight=ft.FontWeight.BOLD)]),
         card(ft.Column([image, status], spacing=10), 10),
         card(ft.Column([ft.Text("O que eu vejo:", size=18), result_text], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2)),
         ft.ElevatedButton("Ouvir descrição", icon=ft.Icons.VOLUME_UP, on_click=play_audio),
