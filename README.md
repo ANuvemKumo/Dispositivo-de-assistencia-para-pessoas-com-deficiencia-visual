@@ -19,6 +19,34 @@ O dispositivo de captura de referência é uma placa Freenove ESP32-S3-WROOM com
 
 O fluxo começa com a captura de um quadro pela ESP32 e seu envio para o endpoint `POST /api/frame`. A API valida a imagem e aciona os módulos de visão computacional e OCR. O sistema salva as imagens e os dados da análise, atualiza o resultado mais recente e, quando há descrição disponível, pode gerar áudio. A interface Flet consulta a API e apresenta a imagem analisada, o texto reconhecido, as cores predominantes, as detecções e os controles de reprodução. O transporte ocorre por quadros JPEG independentes, não por um fluxo de vídeo MJPEG contínuo.
 
+## Visualização do projeto
+
+### Protótipo em 3D
+
+| Visão frontal | Visão traseira |
+| --- | --- |
+| ![Modelo 3D da NewVision visto pela frente](Documentação/3D_NewVision_Frente.png) | ![Modelo 3D da NewVision visto por trás](Documentação/3D_NewVision_Trás.png) |
+
+### Circuito eletrônico
+
+O diagrama reúne a ESP32 com câmera, a fonte de alimentação, a bateria e o módulo de carregamento utilizados pelo dispositivo.
+
+![Circuito da NewVision](Documentação/Circuito_NewVision.png)
+
+### Desenhos técnicos
+
+| Carcaça | Tampa |
+| --- | --- |
+| ![Desenho técnico da carcaça da NewVision](Documentação/Desenho_Tecnico_NewVision.png) | ![Desenho técnico da tampa da NewVision](Documentação/Desenho_Tecnico_Tampa.png) |
+
+### Execução do reconhecimento facial
+
+Os registros abaixo mostram o carregamento da base de referências faciais e a identificação de pessoas durante a execução do sistema.
+
+| Carga inicial das referências | Comparação facial em execução |
+| --- | --- |
+| ![Terminal mostrando o carregamento das imagens faciais](Documentação/image.png) | ![Terminal mostrando a identificação facial em execução](Documentação/image-1.png) |
+
 ## Sumário das documentações
 
 O [índice da documentação](Documentação/README.md) apresenta a organização dos materiais do projeto. A [arquitetura](Documentação/arquitetura.md) descreve os componentes e suas relações, enquanto o [fluxograma](Documentação/fluxograma.md) representa visualmente o processamento de cada quadro. O documento sobre [dependências](Documentação/dependencias.md) registra as bibliotecas e ferramentas utilizadas.
